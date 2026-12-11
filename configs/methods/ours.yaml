@@ -1,0 +1,5 @@
+decode:
+  base_rule: threshold
+  cache: dual
+drafter:
+  enabled: true

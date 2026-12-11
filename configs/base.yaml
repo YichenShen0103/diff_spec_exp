@@ -1,0 +1,25 @@
+model:
+  name: GSAI-ML/LLaDA-8B-Instruct
+  dtype: bfloat16
+  device: cuda:0
+  mask_id: 126336
+  expected_eos_id: 126081
+  expected_eot_id: 126348
+decode:
+  gen_length: 256
+  block_length: 32
+  temperature: 0.0
+  base_rule: threshold
+  tau_base: 0.9
+  cache: none
+  early_stop: true
+eval:
+  dataset: gsm8k
+  split: test
+  limit: null
+  warmup: 3
+  seed: 0
+  out_dir: outputs
+  tag: ""
+debug:
+  profile: false

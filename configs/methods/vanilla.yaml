@@ -1,0 +1,3 @@
+decode:
+  base_rule: vanilla_top1
+  cache: none

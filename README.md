@@ -1,0 +1,48 @@
+# dlm-tree-sd
+
+Research code for retrieval-based tree speculative decoding with LLaDA-8B-Instruct.
+
+## Environment
+
+The reference environment uses Python 3.9 or newer, PyTorch 2.3 or newer, and Transformers 4.38.2. Install the package in the project's conda environment with `pip install -e '.[dev]'`. The model loader uses the upstream LLaDA Transformers implementation with `trust_remote_code=True`. The checkpoint is `GSAI-ML/LLaDA-8B-Instruct`.
+
+The runner expects one CUDA device with enough memory for the bf16 checkpoint. It reads the tokenizer's EOS and EOT ids and checks them against the LLaDA v1 ids before decoding.
+
+## M0 baselines
+
+Run the project's vanilla baseline on the first 50 GSM8K test samples:
+
+```bash
+python scripts/run_eval.py --method configs/methods/vanilla.yaml eval.dataset=gsm8k eval.split=test eval.limit=50
+```
+
+Run threshold Fast-dLLM without a cache on the first 200 GSM8K test samples:
+
+```bash
+python scripts/run_eval.py --method configs/methods/fastdllm_none.yaml eval.dataset=gsm8k eval.split=test eval.limit=200
+```
+
+Run the same threshold baseline on all HumanEval samples:
+
+```bash
+python scripts/run_eval.py --method configs/methods/fastdllm_none.yaml eval.dataset=humaneval eval.split=test eval.limit=null
+```
+
+Output folders contain the merged `config.yaml`, `summary.json`, `git_commit.txt`, `run.log`, and `samples.jsonl`. The latter is ignored by git because benchmark sample output can be large.
+
+Summarize completed runs and compute speedup against a baseline directory:
+
+```bash
+python scripts/summarize.py outputs/20261209_* --baseline outputs/20261209_gsm8k_vanilla_none
+```
+
+## Official Fast-dLLM reference
+
+Clone [NVlabs/Fast-dLLM](https://github.com/NVlabs/Fast-dLLM) and install its `v1/requirements.txt` into a compatible environment. The upstream LLaDA evaluation commands use GSM8K 5-shot and HumanEval 0-shot prompts. GSM8K is limited to 200 examples. The project's own runner uses the prompts in the implementation specification, so retain the two result sets as separate evaluation protocols.
+
+```bash
+git clone https://github.com/NVlabs/Fast-dLLM.git /tmp/Fast-dLLM
+bash scripts/run_official_fastdllm_reference.sh /tmp/Fast-dLLM
+```
+
+The script runs the upstream LLaDA evaluation for prefix cache and dual cache with threshold 0.9 on GSM8K and HumanEval. It accepts `FAST_DLLM_TASKS=gsm8k,humaneval` or a single task to narrow the run.

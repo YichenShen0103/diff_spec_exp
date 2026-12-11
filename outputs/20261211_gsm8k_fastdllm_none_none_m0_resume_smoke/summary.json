@@ -1,0 +1,14 @@
+{
+  "dataset": "gsm8k",
+  "method": "fastdllm_none",
+  "n": 1,
+  "accuracy": 1.0,
+  "mean_nfe": 81.0,
+  "tpf": 3.1604938271604937,
+  "tpf_eff": 3.1358024691358026,
+  "mean_time_s": 8.733616265002638,
+  "tok_per_s": 29.083027269909856,
+  "tree_commit_fraction": 0.0,
+  "mean_extras_per_forward": 0.0,
+  "cache": "none"
+}

@@ -1,0 +1,14 @@
+{
+  "dataset": "humaneval",
+  "method": "fastdllm_none",
+  "n": 164,
+  "accuracy": 0.36585365853658536,
+  "mean_nfe": 43.77439024390244,
+  "tpf": 5.041370664437944,
+  "tpf_eff": 4.793843153642569,
+  "mean_time_s": 2.1044569272525244,
+  "tok_per_s": 99.71577857360873,
+  "tree_commit_fraction": 0.0,
+  "mean_extras_per_forward": 0.0,
+  "cache": "none"
+}
