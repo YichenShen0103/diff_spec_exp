@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, Optional
 
 import torch
+
+
+@dataclass
+class ModelForwardOutput:
+    logits: torch.FloatTensor
+    present: Optional[list[tuple[torch.Tensor, torch.Tensor]]]
 
 
 @dataclass
@@ -39,3 +46,38 @@ class KVCache:
 
     def __len__(self) -> int:
         return self.positions.numel()
+
+
+def model_forward(
+    model: Any,
+    input_ids: torch.LongTensor,
+    position_ids: torch.LongTensor,
+    attn_mask: Optional[torch.BoolTensor],
+    past_kv: Optional[KVCache],
+    use_cache: bool,
+    logits_rows: torch.LongTensor,
+) -> ModelForwardOutput:
+    """Run the patched LLaDA model using the decoding engine's stable forward contract."""
+    if input_ids.ndim != 2 or position_ids.shape != input_ids.shape:
+        raise ValueError("input_ids and position_ids must both have shape [1, Q]")
+    if input_ids.shape[0] != 1 or logits_rows.ndim != 1:
+        raise ValueError("M1 supports batch size one and one-dimensional logits_rows")
+    if attn_mask is not None:
+        past_length = 0 if past_kv is None else len(past_kv)
+        expected = (1, 1, input_ids.shape[1], past_length + input_ids.shape[1])
+        if attn_mask.dtype != torch.bool or tuple(attn_mask.shape) != expected:
+            raise ValueError(f"attn_mask must be boolean with shape {expected}")
+
+    backbone = getattr(model, "model", model)
+    output = backbone(
+        input_ids=input_ids,
+        position_ids=position_ids,
+        attn_mask=attn_mask,
+        past_key_values=None if past_kv is None else past_kv.layers,
+        use_cache=use_cache,
+        logits_rows=logits_rows,
+    )
+    return ModelForwardOutput(
+        logits=output.logits,
+        present=output.attn_key_values if use_cache else None,
+    )

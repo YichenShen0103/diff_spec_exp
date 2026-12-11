@@ -84,10 +84,10 @@ class EngineSmokeTests(unittest.TestCase):
             self.token = token
             self.vocab_size = vocab_size
 
-        def __call__(self, input_ids):
-            logits = torch.zeros((*input_ids.shape, self.vocab_size), device=input_ids.device)
+        def __call__(self, input_ids, logits_rows, use_cache=False, **kwargs):
+            logits = torch.zeros((len(logits_rows), self.vocab_size), device=input_ids.device)
             logits[..., self.token] = 20.0
-            return SimpleNamespace(logits=logits)
+            return SimpleNamespace(logits=logits, attn_key_values=None)
 
     class FakeTokenizer:
         def decode(self, token_ids, skip_special_tokens=True):

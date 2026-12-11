@@ -9,8 +9,10 @@ from typing import Any
 
 import torch
 import yaml
-from transformers import AutoModel, AutoTokenizer
+from transformers import AutoTokenizer
 
+from dlmsd.models.llada.configuration_llada import LLaDAConfig
+from dlmsd.models.llada.modeling_llada import LLaDAModelLM
 from dlmsd.decoding.engine import generate
 from dlmsd.eval.code_exec import humaneval_correct
 from dlmsd.eval.datasets import load_examples, make_user_message
@@ -71,9 +73,10 @@ def _load_model(config: dict[str, Any]) -> tuple[Any, Any, set[int], int]:
     tokenizer = AutoTokenizer.from_pretrained(model_info["name"], trust_remote_code=True)
     special_ids, eos_id = _special_token_ids(tokenizer, config)
     dtype = getattr(torch, model_info["dtype"])
-    model = AutoModel.from_pretrained(
+    model_config = LLaDAConfig.from_pretrained(model_info["name"])
+    model = LLaDAModelLM.from_pretrained(
         model_info["name"],
-        trust_remote_code=True,
+        config=model_config,
         torch_dtype=dtype,
         low_cpu_mem_usage=True,
     )

@@ -36,6 +36,28 @@ Summarize completed runs and compute speedup against a baseline directory:
 python scripts/summarize.py outputs/20261209_* --baseline outputs/20261209_gsm8k_vanilla_none
 ```
 
+## M1 patched model and cache modes
+
+The evaluation runner loads the in-repository LLaDA implementation so explicit RoPE
+positions, boolean attention masks, selected logits rows, and rotated KV rows use the
+same forward contract. Point `model.name` at a local checkpoint when one is available;
+`none`, `prefix`, and `dual` cache modes are supported:
+
+```bash
+python scripts/run_eval.py --method configs/methods/fastdllm_dual.yaml \
+  model.name=.local-eval/llada eval.dataset=gsm8k eval.split=test eval.limit=200
+```
+
+Run the numerical model and decoding checks with:
+
+```bash
+PYTHONPATH=src python -m pytest -q tests/ -m 'not gpu'
+PYTHONPATH=src python -m pytest -q -m gpu tests/test_model_patch.py
+```
+
+Set `LLADA_CHECKPOINT` to the local model directory to run the bf16 checkpoint
+equivalence test; it skips when CUDA or the checkpoint is unavailable.
+
 ## Official Fast-dLLM reference
 
 Clone [NVlabs/Fast-dLLM](https://github.com/NVlabs/Fast-dLLM) and install its `v1/requirements.txt` into a compatible environment. The upstream LLaDA evaluation commands use GSM8K 5-shot and HumanEval 0-shot prompts. GSM8K is limited to 200 examples. The project's own runner uses the prompts in the implementation specification, so retain the two result sets as separate evaluation protocols.

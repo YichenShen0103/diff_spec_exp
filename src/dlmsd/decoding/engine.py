@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
+from dlmsd.adapter import KVCache, model_forward
 from dlmsd.decoding.vanilla import choose_commits
 
 
@@ -21,7 +23,7 @@ class DecodeState:
     step_in_block: int = 0
     nfe: int = 0
     n_committed: int = 0
-    kv: Any = None
+    kv: Optional[KVCache] = None
     stats: dict[str, Any] = field(default_factory=dict)
 
 
@@ -41,8 +43,8 @@ def generate(
 ) -> tuple[str, dict[str, Any]]:
     decode = config["decode"]
     model_config = config["model"]
-    if decode["cache"] != "none":
-        raise NotImplementedError("Prefix and dual cache support is delivered in milestone M1")
+    if decode["cache"] not in {"none", "prefix", "dual"}:
+        raise ValueError(f"Unknown cache mode: {decode['cache']}")
     device = torch.device(model_config["device"])
     mask_id = int(model_config["mask_id"])
     prompt_len = len(prompt_ids)
@@ -61,14 +63,54 @@ def generate(
         state.be = min(block_start + int(decode["block_length"]), total_length)
         state.step_in_block = 0
         while np.any(state.x[state.bs:state.be] == mask_id):
-            output = model(input_ids=state.x_gpu)
+            first = decode["cache"] == "none" or state.step_in_block == 0
+            if first:
+                fed = list(range(state.N))
+            elif decode["cache"] == "prefix":
+                fed = list(range(state.bs, state.N))
+            else:
+                fed = list(range(state.bs, state.be))
+            past_kv = None if first else state.kv
+            if not first and past_kv is None:
+                raise RuntimeError("Cache state is missing after the first block forward")
+
+            fed_gpu = torch.as_tensor(fed, dtype=torch.long, device=device)
+            input_ids = state.x_gpu.index_select(1, fed_gpu)
+            position_ids = fed_gpu.unsqueeze(0)
+            unresolved_np = np.flatnonzero(state.x[state.bs:state.be] == mask_id) + state.bs
+            fed_row = {position: row for row, position in enumerate(fed)}
+            logits_rows = torch.as_tensor(
+                [fed_row[int(position)] for position in unresolved_np], dtype=torch.long, device=device
+            )
+            use_cache = first and decode["cache"] != "none"
+            output = model_forward(
+                model,
+                input_ids,
+                position_ids,
+                attn_mask=None,
+                past_kv=past_kv,
+                use_cache=use_cache,
+                logits_rows=logits_rows,
+            )
             state.nfe += 1
-            logits = output.logits[0, state.bs:state.be].float()
+            if use_cache:
+                if output.present is None:
+                    raise RuntimeError("use_cache=True did not return present key/value rows")
+                if decode["cache"] == "prefix":
+                    cache_rows = [row for row, pos in enumerate(fed) if pos < state.bs]
+                else:
+                    cache_rows = [
+                        row for row, pos in enumerate(fed) if pos < state.bs or pos >= state.be
+                    ]
+                cache_positions = [fed[row] for row in cache_rows]
+                state.kv = KVCache.from_present(output.present, cache_rows, cache_positions)
+
+            logits = output.logits.float()
             logits[:, logits_mask_id] = -torch.inf
-            unresolved_np = np.flatnonzero(state.x[state.bs:state.be] == mask_id)
-            unresolved = torch.as_tensor(unresolved_np, device=device, dtype=torch.long)
-            probabilities = torch.softmax(logits.index_select(0, unresolved), dim=-1)
-            confidence, token_ids = probabilities.max(dim=-1)
+            log_probs = F.log_softmax(logits, dim=-1)
+            confidence, token_ids = log_probs.topk(k=1, dim=-1)
+            confidence = confidence.squeeze(-1).exp()
+            token_ids = token_ids.squeeze(-1)
             selected, chosen_tokens = choose_commits(
                 token_ids,
                 confidence,
@@ -76,7 +118,7 @@ def generate(
                 float(decode["tau_base"]),
             )
             selected_cpu, tokens_cpu = torch.stack((selected, chosen_tokens)).cpu().unbind(0)
-            absolute = state.bs + unresolved_np[selected_cpu.numpy()]
+            absolute = unresolved_np[selected_cpu.numpy()]
             token_values = tokens_cpu.numpy().astype(np.int64, copy=False)
             state.x[absolute] = token_values
             absolute_gpu = torch.as_tensor(absolute, device=device, dtype=torch.long)

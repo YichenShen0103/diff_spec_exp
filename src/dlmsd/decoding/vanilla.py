@@ -17,8 +17,7 @@ def choose_commits(
         selected = best.reshape(1)
     elif rule == "threshold":
         selected = torch.nonzero(confidence >= threshold, as_tuple=False).flatten()
-        if not torch.any(selected == best):
-            selected = torch.cat((best.reshape(1), selected))
+        selected = torch.cat((best.reshape(1), selected))
         selected = torch.unique(selected, sorted=True)
     else:
         raise ValueError(f"Unknown base decoding rule {rule!r}")
