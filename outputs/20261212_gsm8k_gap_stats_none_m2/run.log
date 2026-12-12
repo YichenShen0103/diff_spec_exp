@@ -1,0 +1,86 @@
+2026-12-12 14:59:08,961 INFO Warmup complete for 3 samples
+2026-12-12 15:01:16,151 INFO First pass completed 10/200 samples
+2026-12-12 15:03:32,446 INFO First pass completed 20/200 samples
+2026-12-12 15:05:23,506 INFO First pass completed 30/200 samples
+2026-12-12 15:07:19,534 INFO First pass completed 40/200 samples
+2026-12-12 15:09:03,999 INFO First pass completed 50/200 samples
+2026-12-12 15:10:57,501 INFO First pass completed 60/200 samples
+2026-12-12 15:13:09,792 INFO First pass completed 70/200 samples
+2026-12-12 15:14:55,122 INFO First pass completed 80/200 samples
+2026-12-12 15:16:52,914 INFO First pass completed 90/200 samples
+2026-12-12 15:19:20,234 INFO First pass completed 100/200 samples
+2026-12-12 15:21:08,373 INFO First pass completed 110/200 samples
+2026-12-12 15:23:09,891 INFO First pass completed 120/200 samples
+2026-12-12 15:25:12,971 INFO First pass completed 130/200 samples
+2026-12-12 15:27:01,266 INFO First pass completed 140/200 samples
+2026-12-12 15:29:02,649 INFO First pass completed 150/200 samples
+2026-12-12 15:30:58,652 INFO First pass completed 160/200 samples
+2026-12-12 15:33:09,395 INFO First pass completed 170/200 samples
+2026-12-12 15:35:01,557 INFO First pass completed 180/200 samples
+2026-12-12 15:36:51,365 INFO First pass completed 190/200 samples
+2026-12-12 15:38:55,581 INFO First pass completed 200/200 samples
+2026-12-12 15:46:38,705 INFO Warmup complete for 3 samples
+2026-12-12 15:48:43,866 INFO First pass completed 10/200 samples
+2026-12-12 15:51:01,354 INFO First pass completed 20/200 samples
+2026-12-12 15:52:51,333 INFO First pass completed 30/200 samples
+2026-12-12 15:54:44,820 INFO First pass completed 40/200 samples
+2026-12-12 15:56:30,468 INFO First pass completed 50/200 samples
+2026-12-12 15:58:21,518 INFO First pass completed 60/200 samples
+2026-12-12 16:00:35,374 INFO First pass completed 70/200 samples
+2026-12-12 16:02:23,742 INFO First pass completed 80/200 samples
+2026-12-12 16:04:17,393 INFO First pass completed 90/200 samples
+2026-12-12 16:06:43,291 INFO First pass completed 100/200 samples
+2026-12-12 16:08:31,661 INFO First pass completed 110/200 samples
+2026-12-12 16:10:34,882 INFO First pass completed 120/200 samples
+2026-12-12 16:12:37,380 INFO First pass completed 130/200 samples
+2026-12-12 16:14:28,354 INFO First pass completed 140/200 samples
+2026-12-12 16:16:29,536 INFO First pass completed 150/200 samples
+2026-12-12 16:18:25,782 INFO First pass completed 160/200 samples
+2026-12-12 16:20:33,402 INFO First pass completed 170/200 samples
+2026-12-12 16:22:24,612 INFO First pass completed 180/200 samples
+2026-12-12 16:24:13,263 INFO First pass completed 190/200 samples
+2026-12-12 16:26:20,678 INFO First pass completed 200/200 samples
+2026-12-12 16:28:28,277 INFO Second pass completed 10/200 samples; consistent=10 mismatched=0
+2026-12-12 16:30:48,580 INFO Second pass completed 20/200 samples; consistent=20 mismatched=0
+2026-12-12 16:32:40,947 INFO Second pass completed 30/200 samples; consistent=30 mismatched=0
+2026-12-12 16:34:34,920 INFO Second pass completed 40/200 samples; consistent=40 mismatched=0
+2026-12-12 16:36:21,335 INFO Second pass completed 50/200 samples; consistent=50 mismatched=0
+2026-12-12 16:38:12,653 INFO Second pass completed 60/200 samples; consistent=60 mismatched=0
+2026-12-12 16:40:26,727 INFO Second pass completed 70/200 samples; consistent=70 mismatched=0
+2026-12-12 16:42:14,984 INFO Second pass completed 80/200 samples; consistent=80 mismatched=0
+2026-12-12 16:44:10,629 INFO Second pass completed 90/200 samples; consistent=90 mismatched=0
+2026-12-12 16:46:38,500 INFO Second pass completed 100/200 samples; consistent=100 mismatched=0
+2026-12-12 16:48:27,815 INFO Second pass completed 110/200 samples; consistent=110 mismatched=0
+2026-12-12 16:50:30,163 INFO Second pass completed 120/200 samples; consistent=120 mismatched=0
+2026-12-12 16:52:33,074 INFO Second pass completed 130/200 samples; consistent=130 mismatched=0
+2026-12-12 16:54:21,176 INFO Second pass completed 140/200 samples; consistent=140 mismatched=0
+2026-12-12 16:56:23,189 INFO Second pass completed 150/200 samples; consistent=150 mismatched=0
+2026-12-12 16:58:17,674 INFO Second pass completed 160/200 samples; consistent=160 mismatched=0
+2026-12-12 17:00:24,447 INFO Second pass completed 170/200 samples; consistent=170 mismatched=0
+2026-12-12 17:01:57,741 INFO Second pass completed 180/200 samples; consistent=180 mismatched=0
+2026-12-12 17:03:18,839 INFO Second pass completed 190/200 samples; consistent=190 mismatched=0
+2026-12-12 17:04:51,113 INFO Second pass completed 200/200 samples; consistent=200 mismatched=0
+2026-12-12 17:04:51,152 INFO M2 gap statistics saved to /home/u2023202128/exp/outputs/20261212_gsm8k_gap_stats_none_m2
+2026-12-12 17:17:15,701 INFO Warmup complete for 3 samples
+2026-12-12 17:17:15,726 INFO Resuming first pass from 200/200 cached samples
+2026-12-12 17:18:51,552 INFO Second pass completed 10/200 samples; consistent=10 mismatched=0
+2026-12-12 17:20:34,764 INFO Second pass completed 20/200 samples; consistent=20 mismatched=0
+2026-12-12 17:21:56,597 INFO Second pass completed 30/200 samples; consistent=30 mismatched=0
+2026-12-12 17:23:21,724 INFO Second pass completed 40/200 samples; consistent=40 mismatched=0
+2026-12-12 17:24:42,219 INFO Second pass completed 50/200 samples; consistent=50 mismatched=0
+2026-12-12 17:26:05,871 INFO Second pass completed 60/200 samples; consistent=60 mismatched=0
+2026-12-12 17:27:46,263 INFO Second pass completed 70/200 samples; consistent=70 mismatched=0
+2026-12-12 17:29:05,472 INFO Second pass completed 80/200 samples; consistent=80 mismatched=0
+2026-12-12 17:30:28,160 INFO Second pass completed 90/200 samples; consistent=90 mismatched=0
+2026-12-12 17:31:37,953 INFO Second pass completed 100/200 samples; consistent=100 mismatched=0
+2026-12-12 17:32:31,337 INFO Second pass completed 110/200 samples; consistent=110 mismatched=0
+2026-12-12 17:33:28,439 INFO Second pass completed 120/200 samples; consistent=120 mismatched=0
+2026-12-12 17:34:27,607 INFO Second pass completed 130/200 samples; consistent=130 mismatched=0
+2026-12-12 17:35:18,600 INFO Second pass completed 140/200 samples; consistent=140 mismatched=0
+2026-12-12 17:36:16,030 INFO Second pass completed 150/200 samples; consistent=150 mismatched=0
+2026-12-12 17:37:12,468 INFO Second pass completed 160/200 samples; consistent=160 mismatched=0
+2026-12-12 17:37:50,975 INFO Second pass completed 170/200 samples; consistent=170 mismatched=0
+2026-12-12 17:38:17,279 INFO Second pass completed 180/200 samples; consistent=180 mismatched=0
+2026-12-12 17:38:43,014 INFO Second pass completed 190/200 samples; consistent=190 mismatched=0
+2026-12-12 17:39:11,862 INFO Second pass completed 200/200 samples; consistent=200 mismatched=0
+2026-12-12 17:39:11,867 INFO M2 gap statistics saved to /home/u2023202128/exp/outputs/20261212_gsm8k_gap_stats_none_m2
