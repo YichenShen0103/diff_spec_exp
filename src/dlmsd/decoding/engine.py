@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from dlmsd.adapter import KVCache, model_forward
-from dlmsd.decoding.vanilla import choose_commits
+from dlmsd.spec.tables import TopK
 
 
 @dataclass
@@ -27,6 +27,11 @@ class DecodeState:
     stats: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass
+class StepPredictions:
+    base: dict[int, TopK]
+
+
 def _sync(device: torch.device) -> None:
     if device.type == "cuda":
         torch.cuda.synchronize(device)
@@ -40,7 +45,13 @@ def generate(
     tokenizer: Any,
     special_ids: set[int],
     eos_id: int,
-) -> tuple[str, dict[str, Any]]:
+    step_hook: Callable[
+        [DecodeState, StepPredictions, dict[int, tuple[int, str]]], None
+    ]
+    | None = None,
+    prediction_k: int = 1,
+    return_token_ids: bool = False,
+) -> tuple[str, dict[str, Any]] | tuple[str, dict[str, Any], list[int]]:
     decode = config["decode"]
     model_config = config["model"]
     if decode["cache"] not in {"none", "prefix", "dual"}:
@@ -108,18 +119,46 @@ def generate(
             logits = output.logits.float()
             logits[:, logits_mask_id] = -torch.inf
             log_probs = F.log_softmax(logits, dim=-1)
-            confidence, token_ids = log_probs.topk(k=1, dim=-1)
-            confidence = confidence.squeeze(-1).exp()
-            token_ids = token_ids.squeeze(-1)
-            selected, chosen_tokens = choose_commits(
-                token_ids,
-                confidence,
-                decode["base_rule"],
-                float(decode["tau_base"]),
+            top_k = min(max(1, int(prediction_k)), log_probs.shape[-1])
+            top_log_probs, top_tokens = log_probs.topk(k=top_k, dim=-1)
+            best_log_probs, best_tokens = log_probs.max(dim=-1)
+            top_log_probs[:, 0] = best_log_probs
+            top_tokens[:, 0] = best_tokens
+            top_probabilities = top_log_probs.exp()
+            # Token ids fit exactly in float32 for this vocabulary; packing keeps one CPU transfer.
+            packed = torch.cat((top_tokens.float(), top_probabilities), dim=-1).cpu().numpy()
+            token_matrix = packed[:, :top_k].astype(np.int64)
+            probability_matrix = packed[:, top_k:].astype(np.float32, copy=False)
+            predictions = StepPredictions(
+                {
+                    int(position): TopK(token_matrix[row], probability_matrix[row])
+                    for row, position in enumerate(unresolved_np)
+                }
             )
-            selected_cpu, tokens_cpu = torch.stack((selected, chosen_tokens)).cpu().unbind(0)
-            absolute = unresolved_np[selected_cpu.numpy()]
-            token_values = tokens_cpu.numpy().astype(np.int64, copy=False)
+            confidence = probability_matrix[:, 0]
+            if decode["base_rule"] == "vanilla_top1":
+                selected_cpu = np.asarray([int(np.argmax(confidence))], dtype=np.int64)
+            elif decode["base_rule"] == "threshold":
+                best_index = int(np.argmax(confidence))
+                selected_cpu = np.unique(
+                    np.concatenate(
+                        (
+                            np.asarray([best_index], dtype=np.int64),
+                            np.flatnonzero(confidence >= float(decode["tau_base"])),
+                        )
+                    )
+                )
+            else:
+                raise ValueError(f"Unknown base decoding rule {decode['base_rule']!r}")
+
+            absolute = unresolved_np[selected_cpu]
+            token_values = token_matrix[selected_cpu, 0]
+            commits = {
+                int(position): (int(token), "base")
+                for position, token in zip(absolute, token_values)
+            }
+            if step_hook is not None:
+                step_hook(state, predictions, commits)
             state.x[absolute] = token_values
             absolute_gpu = torch.as_tensor(absolute, device=device, dtype=torch.long)
             token_gpu = torch.as_tensor(token_values, device=device, dtype=torch.long)
@@ -137,9 +176,12 @@ def generate(
     generated = state.x[prompt_len:]
     stop = next((index for index, token in enumerate(generated) if int(token) in special_ids), len(generated))
     output_text = tokenizer.decode(generated[:stop].tolist(), skip_special_tokens=True)
-    return output_text, {
+    metrics = {
         "nfe": state.nfe,
         "n_committed": state.n_committed,
         "n_eff": int(stop),
         "time_s": elapsed,
     }
+    if return_token_ids:
+        return output_text, metrics, generated.tolist()
+    return output_text, metrics

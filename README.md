@@ -58,6 +58,18 @@ PYTHONPATH=src python -m pytest -q -m gpu tests/test_model_patch.py
 Set `LLADA_CHECKPOINT` to the local model directory to run the bf16 checkpoint
 equivalence test; it skips when CUDA or the checkpoint is unavailable.
 
+## M2 gap statistics
+
+Run the two-pass GSM8K dev analysis (threshold 0.9, no cache, 200 samples):
+
+```bash
+python scripts/run_gap_stats.py --method configs/methods/fastdllm_none.yaml
+```
+
+The script compares the first-pass outputs with the hooked replay, excludes
+mismatched trajectories from gap statistics, and writes aggregate statistics
+to `gap_stats.json` plus per-step/per-gap records to `gap_events.jsonl`.
+
 ## Official Fast-dLLM reference
 
 Clone [NVlabs/Fast-dLLM](https://github.com/NVlabs/Fast-dLLM) and install its `v1/requirements.txt` into a compatible environment. The upstream LLaDA evaluation commands use GSM8K 5-shot and HumanEval 0-shot prompts. GSM8K is limited to 200 examples. The project's own runner uses the prompts in the implementation specification, so retain the two result sets as separate evaluation protocols.

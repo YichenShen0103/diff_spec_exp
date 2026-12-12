@@ -6,4 +6,5 @@ build/
 dist/
 outputs/*/samples.jsonl
 outputs/*/samples.jsonl.gz
+outputs/*/gap_events.jsonl
 .local-eval/
