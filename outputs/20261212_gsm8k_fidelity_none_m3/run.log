@@ -126,3 +126,48 @@
 2026-12-12 21:11:57,442 INFO Fidelity analysis 410/414 complete
 2026-12-12 21:12:04,995 INFO Fidelity analysis 414/414 complete
 2026-12-12 21:12:06,104 INFO M3 fidelity results saved to /home/u2023202128/exp/outputs/20261212_gsm8k_fidelity_none_m3
+2026-12-12 22:40:08,919 INFO Reusing cached baseline with 414 snapshots
+2026-12-12 22:40:08,919 INFO Baseline pass complete; analyzing 414 snapshots
+2026-12-12 22:40:27,002 INFO Fidelity analysis 10/414 complete
+2026-12-12 22:40:46,323 INFO Fidelity analysis 20/414 complete
+2026-12-12 22:41:05,684 INFO Fidelity analysis 30/414 complete
+2026-12-12 22:41:24,587 INFO Fidelity analysis 40/414 complete
+2026-12-12 22:41:44,326 INFO Fidelity analysis 50/414 complete
+2026-12-12 22:42:06,181 INFO Fidelity analysis 60/414 complete
+2026-12-12 22:42:26,635 INFO Fidelity analysis 70/414 complete
+2026-12-12 22:42:45,471 INFO Fidelity analysis 80/414 complete
+2026-12-12 22:43:04,358 INFO Fidelity analysis 90/414 complete
+2026-12-12 22:43:23,906 INFO Fidelity analysis 100/414 complete
+2026-12-12 22:43:42,689 INFO Fidelity analysis 110/414 complete
+2026-12-12 22:44:01,974 INFO Fidelity analysis 120/414 complete
+2026-12-12 22:44:21,896 INFO Fidelity analysis 130/414 complete
+2026-12-12 22:44:41,565 INFO Fidelity analysis 140/414 complete
+2026-12-12 22:45:01,955 INFO Fidelity analysis 150/414 complete
+2026-12-12 22:45:19,611 INFO Fidelity analysis 160/414 complete
+2026-12-12 22:45:37,958 INFO Fidelity analysis 170/414 complete
+2026-12-12 22:45:56,654 INFO Fidelity analysis 180/414 complete
+2026-12-12 22:46:14,556 INFO Fidelity analysis 190/414 complete
+2026-12-12 22:46:33,083 INFO Fidelity analysis 200/414 complete
+2026-12-12 22:46:52,165 INFO Fidelity analysis 210/414 complete
+2026-12-12 22:47:11,691 INFO Fidelity analysis 220/414 complete
+2026-12-12 22:47:30,541 INFO Fidelity analysis 230/414 complete
+2026-12-12 22:47:49,578 INFO Fidelity analysis 240/414 complete
+2026-12-12 22:48:09,460 INFO Fidelity analysis 250/414 complete
+2026-12-12 22:48:29,228 INFO Fidelity analysis 260/414 complete
+2026-12-12 22:48:48,387 INFO Fidelity analysis 270/414 complete
+2026-12-12 22:49:09,417 INFO Fidelity analysis 280/414 complete
+2026-12-12 22:49:28,767 INFO Fidelity analysis 290/414 complete
+2026-12-12 22:49:47,031 INFO Fidelity analysis 300/414 complete
+2026-12-12 22:50:05,322 INFO Fidelity analysis 310/414 complete
+2026-12-12 22:50:24,442 INFO Fidelity analysis 320/414 complete
+2026-12-12 22:50:43,279 INFO Fidelity analysis 330/414 complete
+2026-12-12 22:51:03,052 INFO Fidelity analysis 340/414 complete
+2026-12-12 22:51:21,955 INFO Fidelity analysis 350/414 complete
+2026-12-12 22:51:41,707 INFO Fidelity analysis 360/414 complete
+2026-12-12 22:52:01,742 INFO Fidelity analysis 370/414 complete
+2026-12-12 22:52:21,435 INFO Fidelity analysis 380/414 complete
+2026-12-12 22:52:40,753 INFO Fidelity analysis 390/414 complete
+2026-12-12 22:52:58,690 INFO Fidelity analysis 400/414 complete
+2026-12-12 22:53:16,658 INFO Fidelity analysis 410/414 complete
+2026-12-12 22:53:23,903 INFO Fidelity analysis 414/414 complete
+2026-12-12 22:53:25,055 INFO M3 fidelity results saved to /home/u2023202128/exp/outputs/20261212_gsm8k_fidelity_none_m3

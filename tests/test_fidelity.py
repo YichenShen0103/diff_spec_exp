@@ -65,8 +65,26 @@ def test_fidelity_analyzes_exact_ours_and_simsd_distributions():
     assert result["simsd_i3_detected"]
     assert len(result["correct"]["ours"]) == 5
     assert len(result["perturbed"]["simsd_chain"]) == 5
+    perturbed_depth = result["perturbed_depth"]
+    perturbed_ours = result["perturbed"]["ours"][perturbed_depth - 1]
+    assert perturbed_ours["delta_logp_replacement"] == result["perturbation"][
+        "methods"
+    ]["ours"]["logp_inflation"]
+    assert perturbed_ours["delta_logp_reference"] != perturbed_ours[
+        "delta_logp_replacement"
+    ]
     assert "actually_changed" in result["perturbation"]
     serialized = _serialize_metrics(metrics)
+    perturbed_bucket = serialized["by_method"]["ours"]["perturbed"][
+        str(perturbed_depth)
+    ]
+    assert perturbed_bucket["replacement_token_count"] == 1
+    assert perturbed_bucket["mean_delta_logp_replacement"] == perturbed_ours[
+        "delta_logp_replacement"
+    ]
+    assert perturbed_bucket["mean_delta_logp_reference"] == perturbed_ours[
+        "delta_logp_reference"
+    ]
     assert serialized["noise_floor"]["2"]["count"] == 1
     assert serialized["perturbed_effects"]["ours"][
         "replacement_token_same_as_reference_count"
@@ -115,7 +133,17 @@ def test_paired_interventions_do_not_change_non_path_readouts():
         "current_depth2",
         "sibling_depth3",
         "opposite_direction_tree",
+        "left_tree_q_isolated_from_right_tree",
     }
+    depth1 = result["cases"]["current_depth1"]
+    assert depth1["readout_kind"] == "base"
+    assert depth1["readout_tree"] is None
+    assert depth1["readout_depth"] == 1
+    left_tree = result["cases"]["left_tree_q_isolated_from_right_tree"]
+    assert left_tree["readout_kind"] == "q"
+    assert left_tree["readout_tree"] == 1
+    assert left_tree["readout_node"] == 0
+    assert left_tree["changed_tree"] == 0
     for case in result["cases"].values():
         assert case["intervention"]["max_abs_probability_delta"] <= 1e-7
         assert case["intervention"]["kl_baseline_to_candidate"] <= 1e-10

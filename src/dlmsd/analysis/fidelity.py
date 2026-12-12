@@ -254,7 +254,11 @@ def _paired_intervention_case(
     model: Any,
     mask_id: int,
     baseline_runs: list[np.ndarray],
-    readout: tuple[int, int],
+    readout_row: int,
+    readout_kind: str,
+    readout_tree: int | None,
+    readout_node: int | None,
+    readout_depth: int,
     changed_tree: int,
     changed_node: int,
 ) -> dict[str, Any]:
@@ -285,14 +289,14 @@ def _paired_intervention_case(
             "top1_changed": bool(np.argmax(first) != np.argmax(second)),
         }
 
-    row = layout.q_rows[readout]
-    index = layout.logits_index[row]
+    index = layout.logits_index[readout_row]
     noise = [compare(baseline_runs[0][index], run[index]) for run in baseline_runs[1:]]
     intervention = compare(baseline_runs[0][index], intervened[index])
     return {
-        "readout_tree": readout[0],
-        "readout_node": readout[1],
-        "readout_depth": layout.tree_nodes[readout[0]][readout[1]].depth,
+        "readout_kind": readout_kind,
+        "readout_tree": readout_tree,
+        "readout_node": readout_node,
+        "readout_depth": readout_depth,
         "changed_tree": changed_tree,
         "changed_node": changed_node,
         "original_token": extra.token,
@@ -385,11 +389,23 @@ def _run_paired_interventions(
         for _ in range(3)
     ]
     cases = (
-        ("current_depth1", (0, 0), 0, 2),
-        ("sibling_depth1", (0, 0), 0, 1),
-        ("current_depth2", (0, 2), 0, 3),
-        ("sibling_depth3", (0, 3), 0, 4),
-        ("opposite_direction_tree", (0, 3), 1, 0),
+        # Check the base distribution at the first gap position directly.
+        ("current_depth1", layout.base_rows[left], "base", None, None, 1, 0, 0),
+        ("sibling_depth1", layout.q_rows[(0, 0)], "q", 0, 0, 1, 0, 1),
+        ("current_depth2", layout.q_rows[(0, 2)], "q", 0, 2, 2, 0, 3),
+        ("sibling_depth3", layout.q_rows[(0, 3)], "q", 0, 3, 3, 0, 4),
+        ("opposite_direction_tree", layout.q_rows[(0, 3)], "q", 0, 3, 3, 1, 0),
+        # Check the left-tree readout against a perturbation in the right tree.
+        (
+            "left_tree_q_isolated_from_right_tree",
+            layout.q_rows[(1, 0)],
+            "q",
+            1,
+            0,
+            1,
+            0,
+            0,
+        ),
     )
     results = {
         name: _paired_intervention_case(
@@ -397,11 +413,24 @@ def _run_paired_interventions(
             model,
             mask_id,
             baseline_runs,
-            readout,
+            readout_row,
+            readout_kind,
+            readout_tree,
+            readout_node,
+            readout_depth,
             changed_tree,
             changed_node,
         )
-        for name, readout, changed_tree, changed_node in cases
+        for (
+            name,
+            readout_row,
+            readout_kind,
+            readout_tree,
+            readout_node,
+            readout_depth,
+            changed_tree,
+            changed_node,
+        ) in cases
     }
     return {
         "sample_id": snapshot["sample_id"],
@@ -437,6 +466,8 @@ def _new_metric_bucket() -> dict[str, Any]:
         "kl_sum": 0.0,
         "top1_matches": 0,
         "delta_logp_sum": 0.0,
+        "replacement_delta_count": 0,
+        "replacement_delta_logp_sum": 0.0,
         "decision_matches": {str(tau): 0 for tau in _DECISION_THRESHOLDS},
     }
 
@@ -446,8 +477,16 @@ def _record_distribution(
     exact: np.ndarray,
     approximate: np.ndarray,
     reference_token: int,
-) -> float:
+    replacement_token: int | None = None,
+) -> tuple[float, float | None]:
     delta = float(approximate[reference_token] - exact[reference_token])
+    replacement_delta = None
+    if replacement_token is not None:
+        replacement_delta = float(
+            approximate[replacement_token] - exact[replacement_token]
+        )
+        bucket["replacement_delta_count"] += 1
+        bucket["replacement_delta_logp_sum"] += replacement_delta
     bucket["count"] += 1
     bucket["kl_sum"] += _kl(exact, approximate)
     bucket["top1_matches"] += int(np.argmax(exact) == np.argmax(approximate))
@@ -456,7 +495,7 @@ def _record_distribution(
         bucket["decision_matches"][str(tau)] += int(
             _decision(exact, tau) == _decision(approximate, tau)
         )
-    return delta
+    return delta, replacement_delta
 
 
 def _finish_bucket(bucket: dict[str, Any]) -> dict[str, Any]:
@@ -466,6 +505,12 @@ def _finish_bucket(bucket: dict[str, Any]) -> dict[str, Any]:
         "mean_kl_exact_to_layout": bucket["kl_sum"] / count if count else None,
         "top1_agreement": bucket["top1_matches"] / count if count else None,
         "mean_delta_logp_reference": bucket["delta_logp_sum"] / count if count else None,
+        "replacement_token_count": bucket["replacement_delta_count"],
+        "mean_delta_logp_replacement": (
+            bucket["replacement_delta_logp_sum"] / bucket["replacement_delta_count"]
+            if bucket["replacement_delta_count"]
+            else None
+        ),
         "decision_agreement": {
             tau: matches / count if count else None
             for tau, matches in bucket["decision_matches"].items()
@@ -541,8 +586,17 @@ def _analyze_snapshot(
             depth_results = []
             for depth, (reference, estimate) in enumerate(zip(exact, approximate), start=1):
                 bucket = metrics["by_method"][method][condition][depth]
-                delta = _record_distribution(
-                    bucket, reference, estimate, reference_tokens[depth - 1]
+                replacement_token = (
+                    perturbed_tokens[perturb_depth]
+                    if condition == "perturbed" and depth == perturb_depth + 1
+                    else None
+                )
+                delta, replacement_delta = _record_distribution(
+                    bucket,
+                    reference,
+                    estimate,
+                    reference_tokens[depth - 1],
+                    replacement_token,
                 )
                 depth_results.append(
                     {
@@ -550,6 +604,7 @@ def _analyze_snapshot(
                         "kl_exact_to_layout": _kl(reference, estimate),
                         "top1_match": bool(np.argmax(reference) == np.argmax(estimate)),
                         "delta_logp_reference": delta,
+                        "delta_logp_replacement": replacement_delta,
                         "decision_agreement": {
                             str(tau): (
                                 _decision(reference, tau) == _decision(estimate, tau)
@@ -560,9 +615,9 @@ def _analyze_snapshot(
                 )
                 if condition == "perturbed" and depth == perturb_depth + 1:
                     proposal_token = perturbed_tokens[perturb_depth]
-                    proposal_delta = float(
-                        estimate[proposal_token] - reference[proposal_token]
-                    )
+                    proposal_delta = replacement_delta
+                    if proposal_delta is None:
+                        raise AssertionError("Perturbed depth is missing its replacement token")
                     perturbed_bucket = metrics["perturbed_effects"][method]
                     perturbed_bucket["count"] += 1
                     perturbed_bucket["inflation_sum"] += proposal_delta
@@ -762,8 +817,10 @@ def _sample_level_bootstrap(
                         ("mean_kl_exact_to_layout", item["kl_exact_to_layout"]),
                         ("top1_agreement", item["top1_match"]),
                         ("mean_delta_logp_reference", item["delta_logp_reference"]),
+                        ("mean_delta_logp_replacement", item["delta_logp_replacement"]),
                     ):
-                        add(metric_values, (method, condition, depth, metric), sample_id, value)
+                        if value is not None:
+                            add(metric_values, (method, condition, depth, metric), sample_id, value)
                     for tau, value in item["decision_agreement"].items():
                         add(
                             metric_values,
