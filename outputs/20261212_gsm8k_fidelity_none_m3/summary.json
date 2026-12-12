@@ -1,0 +1,15 @@
+{
+  "dataset": "gsm8k",
+  "method": "fastdllm_fidelity",
+  "n": 50,
+  "accuracy": 0.82,
+  "mean_nfe": 71.16,
+  "tpf": 3.5345699831365938,
+  "tpf_eff": 3.473580663293985,
+  "mean_time_s": 2.7495034391991795,
+  "tok_per_s": 89.89986936404549,
+  "tree_commit_fraction": 0.0,
+  "mean_extras_per_forward": 0.0,
+  "cache": "none",
+  "snapshot_count": 414
+}

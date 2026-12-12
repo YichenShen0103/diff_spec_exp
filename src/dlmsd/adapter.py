@@ -26,7 +26,7 @@ class KVCache:
         positions: list[int] | torch.LongTensor,
     ) -> "KVCache":
         row_indices = torch.as_tensor(rows, dtype=torch.long, device=present[0][0].device)
-        position_ids = torch.as_tensor(positions, dtype=torch.long, device=row_indices.device)
+        position_ids = torch.as_tensor(positions, dtype=torch.long, device="cpu")
         if row_indices.numel() != position_ids.numel():
             raise ValueError("Cache rows and position count must match")
         cached_layers = [

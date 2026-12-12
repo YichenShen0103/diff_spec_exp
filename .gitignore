@@ -9,4 +9,7 @@ outputs/*/samples.jsonl.gz
 outputs/*/gap_events.jsonl
 outputs/*/first_pass.jsonl
 outputs/*/first_pass.meta.json
+outputs/*/snapshots.jsonl
+outputs/*/snapshots.meta.json
+outputs/*/fidelity_events.jsonl
 .local-eval/

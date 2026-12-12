@@ -72,6 +72,23 @@ to `gap_stats.json` plus per-step/per-gap records to `gap_events.jsonl`.
 First-pass outputs are cached with a config fingerprint so interrupted runs can
 resume without regenerating completed samples.
 
+## M3 fidelity
+
+Run the fixed GSM8K dev-50 fidelity comparison with greedy Fast-dLLM,
+threshold 0.9, and no KV cache:
+
+```bash
+python scripts/run_fidelity.py --method configs/methods/fastdllm_none.yaml
+```
+
+The run stores aggregate exact-vs-layout metrics in `fidelity.json`; sampled
+pre-step states and per-snapshot measurements are kept locally in ignored
+`snapshots.jsonl` and `fidelity_events.jsonl` files. The implemented
+`simsd_chain` mask follows §8.5 of the implementation specification. The
+currently published SimSD-release source targets SDAR block-causal verification
+and does not expose a directly comparable LLaDA chain layout; this mismatch is
+recorded as `TODO(spec)` rather than silently substituting a different design.
+
 ## Official Fast-dLLM reference
 
 Clone [NVlabs/Fast-dLLM](https://github.com/NVlabs/Fast-dLLM) and install its `v1/requirements.txt` into a compatible environment. The upstream LLaDA evaluation commands use GSM8K 5-shot and HumanEval 0-shot prompts. GSM8K is limited to 200 examples. The project's own runner uses the prompts in the implementation specification, so retain the two result sets as separate evaluation protocols.
