@@ -7,7 +7,7 @@ import numpy as np
 
 from dlmsd.decoding.engine import DecodeState, StepPredictions
 from dlmsd.spec.candidates import candidates
-from dlmsd.spec.gaps import find_gaps
+from dlmsd.spec.gaps import Gap, find_gaps
 from dlmsd.spec.tables import NeighborTables, PrevMarginals
 from dlmsd.spec.tree import oracle_reach, prepare_trees
 
@@ -84,6 +84,7 @@ class GapStatsHook:
         gaps = find_gaps(state.x, state.bs, state.be, self.mask_id)
         trees = prepare_trees(state.x, gaps, self._sample_tables, self.prev, self.config)
         step_candidate_hits: dict[str, list[int]] = {}
+        gap_candidate_hits_by_gap: dict[Gap, dict[str, list[int]]] = {}
         gap_details: list[dict[str, Any]] = []
 
         for gap in gaps:
@@ -118,6 +119,7 @@ class GapStatsHook:
                             if target in proposed[:k]:
                                 count[0] += 1
                                 gap_count[0] += 1
+            gap_candidate_hits_by_gap[gap] = gap_candidate_hits
 
         all_reached: set[int] = set()
         right_has_depth_two = False
@@ -140,7 +142,7 @@ class GapStatsHook:
                     "span": [gap.l, gap.r],
                     "length": gap.r - gap.l + 1,
                     "has_right_anchor": gap.right_anchor is not None,
-                    "candidate_hits": gap_candidate_hits,
+                    "candidate_hits": gap_candidate_hits_by_gap[gap],
                     "tree_count": len(gap_trees),
                     "internal_nodes": sum(len(tree.nodes) for tree in gap_trees),
                     "oracle_reachable_right_lengths": gap_right_reach_lengths,

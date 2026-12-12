@@ -66,3 +66,29 @@ def test_inconsistent_trajectory_discards_sample_statistics_and_table_updates():
     assert hook.to_dict()["steps"] == 0
     assert hook.tables.S[10, 0] == 11
     assert hook.tables.S[10, 1] == 12
+
+
+def test_multiple_gap_events_match_step_candidate_hit_totals():
+    hook = _hook()
+    x = np.asarray([10, 31, 20, 31, 31], dtype=np.int64)
+    final = np.asarray([10, 11, 20, 13, 14], dtype=np.int64)
+    state = DecodeState(x, torch.as_tensor(x).unsqueeze(0), 1, 5, bs=1, be=5)
+    predictions = StepPredictions(
+        {
+            position: TopK(np.asarray([11, 12]), np.asarray([0.8, 0.2]))
+            for position in (1, 3, 4)
+        }
+    )
+
+    hook.begin_sample(final)
+    hook.on_step(state, predictions, {})
+    events = hook.end_sample(consistent=True)
+
+    assert len(events[0]["gaps"]) == 2
+    for key, step_counts in events[0]["candidate_hits"].items():
+        gap_counts = [
+            gap["candidate_hits"][key]
+            for gap in events[0]["gaps"]
+            if key in gap["candidate_hits"]
+        ]
+        assert [sum(count[index] for count in gap_counts) for index in (0, 1)] == step_counts
