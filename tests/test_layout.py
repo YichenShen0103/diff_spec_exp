@@ -4,8 +4,10 @@ import numpy as np
 import pytest
 import torch
 
-from dlmsd.adapter import KVCache
+from dlmsd.adapter import KVCache, model_forward
 from dlmsd.decoding.engine import DecodeState
+from dlmsd.models.llada.configuration_llada import ActivationType, ModelConfig
+from dlmsd.models.llada.modeling_llada import LLaDAModel
 from dlmsd.spec.gaps import Gap, find_gaps
 from dlmsd.spec.layout import build_layout, check_invariants
 from dlmsd.spec.tables import NeighborTables, PrevMarginals
@@ -69,6 +71,42 @@ def _sample():
     return _state(x, 0, len(x)), plan, config
 
 
+def _two_chain_case():
+    x = [10, MASK, MASK, 11, MASK, MASK, 12]
+    first_gap = Gap(1, 2, 0, 3)
+    second_gap = Gap(4, 5, 3, 6)
+    first_tree = make_chain_tree(first_gap, 1, 0, 10, [20])
+    second_tree = make_chain_tree(second_gap, 1, 3, 11, [21])
+    second_tree.tid = 1
+    return (
+        _state(x, 0, len(x)),
+        DraftPlan([first_gap, second_gap], [first_tree, second_tree]),
+        {"mask_id": MASK},
+    )
+
+
+def _small_model():
+    config = ModelConfig(
+        d_model=32,
+        n_heads=4,
+        n_kv_heads=4,
+        n_layers=2,
+        mlp_hidden_size=64,
+        vocab_size=64,
+        embedding_size=64,
+        activation_type=ActivationType.silu,
+        block_type="llama",
+        rope=True,
+        rope_theta=10000.0,
+        max_sequence_length=32,
+        attention_dropout=0.0,
+        residual_dropout=0.0,
+        init_device="cpu",
+    )
+    torch.manual_seed(29)
+    return LLaDAModel(config).eval()
+
+
 def test_layout_matches_hard_coded_two_gap_example():
     state, plan, config = _sample()
     layout = build_layout(state, plan, config)
@@ -99,6 +137,100 @@ def test_layout_matches_hard_coded_two_gap_example():
     assert torch.equal(layout.attn_mask[0, 0].cpu(), expected_mask)
     assert layout.logits_rows.tolist() == [1, 2, 4, 5, 7, 9, 11, 13]
     check_invariants(layout)
+
+
+def test_simsd_two_chain_slots_are_global_and_isolated():
+    state, plan, config = _two_chain_case()
+    layout = build_layout(state, plan, config, layout="simsd_chain")
+
+    assert layout.attn_mask is not None
+    mask = layout.attn_mask[0, 0].cpu()
+    assert [extra.tid for extra in layout.extras] == [0, 0, 0, 1, 1, 1]
+    assert [extra.kind for extra in layout.extras] == [
+        "simsd_d",
+        "simsd_q",
+        "simsd_q",
+        "simsd_d",
+        "simsd_q",
+        "simsd_q",
+    ]
+    assert layout.simsd_rows == {(0, 1): 8, (0, 2): 9, (1, 1): 11, (1, 2): 12}
+    assert layout.logits_rows.tolist() == [1, 2, 4, 5, 8, 9, 11, 12]
+    expected_extra_visibility = torch.tensor(
+        [
+            [1, 0, 1, 0, 0, 0],
+            [0, 1, 1, 0, 0, 0],
+            [1, 0, 1, 0, 0, 0],
+            [0, 0, 0, 1, 0, 1],
+            [0, 0, 0, 0, 1, 1],
+            [0, 0, 0, 1, 0, 1],
+        ],
+        dtype=torch.bool,
+    )
+    assert torch.equal(mask[7:13, 7:13], expected_extra_visibility)
+    assert not bool(mask[7:10, 10:13].any())
+    assert not bool(mask[10:13, 7:10].any())
+    with pytest.raises(AssertionError, match="I3"):
+        check_invariants(layout)
+
+
+@pytest.mark.parametrize("layout_kind", ["ours", "simsd_chain"])
+def test_every_base_row_sees_all_base_keys_and_no_extra_keys(layout_kind):
+    state, plan, config = _two_chain_case()
+    layout = build_layout(state, plan, config, layout=layout_kind)
+
+    assert layout.attn_mask is not None
+    fed_count = len(layout.fed_positions)
+    base_rows = layout.attn_mask[0, 0, :fed_count]
+    assert torch.equal(
+        base_rows[:, :fed_count],
+        torch.ones((fed_count, fed_count), dtype=torch.bool, device=base_rows.device),
+    )
+    assert torch.equal(
+        base_rows[:, fed_count:],
+        torch.zeros(
+            (fed_count, len(layout.extras)),
+            dtype=torch.bool,
+            device=base_rows.device,
+        ),
+    )
+
+
+@pytest.mark.parametrize("layout_kind", ["ours", "simsd_chain"])
+def test_base_logits_match_baseline_without_extra_rows(layout_kind):
+    state, plan, config = _two_chain_case()
+    layout = build_layout(state, plan, config, layout=layout_kind)
+    model = _small_model()
+    base_positions = list(range(state.N))
+    position_ids = torch.arange(state.N).unsqueeze(0)
+    with torch.inference_mode():
+        baseline = model_forward(
+            model,
+            state.x_gpu,
+            position_ids,
+            None,
+            None,
+            use_cache=False,
+            logits_rows=torch.as_tensor(base_positions),
+        ).logits[0]
+        with_extras = model_forward(
+            model,
+            layout.input_ids,
+            layout.position_ids,
+            layout.attn_mask,
+            layout.past_kv,
+            use_cache=False,
+            logits_rows=torch.arange(len(layout.fed_positions)),
+        ).logits[0]
+
+    for baseline_index, position in enumerate(base_positions):
+        layout_row = layout.base_rows[position]
+        torch.testing.assert_close(
+            with_extras[layout_row],
+            baseline[baseline_index],
+            atol=1e-4,
+            rtol=1e-4,
+        )
 
 
 @pytest.mark.parametrize(

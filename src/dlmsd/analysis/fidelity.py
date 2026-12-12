@@ -15,13 +15,14 @@ import torch
 import torch.nn.functional as F
 import yaml
 
+from dlmsd.adapter import model_forward
 from dlmsd.decoding.engine import DecodeState, generate
 from dlmsd.eval.datasets import load_examples
 from dlmsd.eval.metrics import summarize_samples
 from dlmsd.eval.runner import _git_state, _load_model, _prompt_ids, _score
 from dlmsd.spec.gaps import Gap, find_gaps
 from dlmsd.spec.layout import Layout, build_layout, check_invariants
-from dlmsd.spec.tree import DraftPlan, make_chain_tree
+from dlmsd.spec.tree import DraftPlan, DraftTree, TreeNode, make_chain_tree
 from dlmsd.utils.seed import seed_everything
 
 
@@ -205,19 +206,7 @@ def _layout_dists(
                 raise
             simsd_i3_detected = True
 
-    from dlmsd.adapter import model_forward
-
-    with torch.inference_mode():
-        output = model_forward(
-            model,
-            layout.input_ids,
-            layout.position_ids,
-            layout.attn_mask,
-            layout.past_kv,
-            use_cache=False,
-            logits_rows=layout.logits_rows,
-        )
-        log_probs = _dist(output.logits, mask_id).detach().cpu().numpy()
+    log_probs = _layout_log_probs(model, layout, mask_id)
 
     def get(row: int) -> np.ndarray:
         return log_probs[layout.logits_index[row]]
@@ -231,6 +220,199 @@ def _layout_dists(
             for depth in range(1, len(tree.nodes) + 2)
         ]
     return result, simsd_i3_detected
+
+
+def _layout_log_probs(
+    model: Any,
+    layout: Layout,
+    mask_id: int,
+    input_ids: torch.Tensor | None = None,
+) -> np.ndarray:
+    with torch.inference_mode():
+        output = model_forward(
+            model,
+            layout.input_ids if input_ids is None else input_ids,
+            layout.position_ids,
+            layout.attn_mask,
+            layout.past_kv,
+            use_cache=False,
+            logits_rows=layout.logits_rows,
+        )
+        return _dist(output.logits, mask_id).detach().cpu().numpy()
+
+
+def _alternate_token(token: int, vocab_size: int, mask_id: int) -> int:
+    for offset in range(1, vocab_size + 1):
+        candidate = (token + offset) % vocab_size
+        if candidate != mask_id:
+            return candidate
+    raise ValueError("Vocabulary has no non-MASK alternative token")
+
+
+def _paired_intervention_case(
+    layout: Layout,
+    model: Any,
+    mask_id: int,
+    baseline_runs: list[np.ndarray],
+    readout: tuple[int, int],
+    changed_tree: int,
+    changed_node: int,
+) -> dict[str, Any]:
+    fed_count = len(layout.fed_positions)
+    slot = next(
+        slot
+        for slot, extra in enumerate(layout.extras)
+        if extra.kind == "d"
+        and extra.tid == changed_tree
+        and extra.node_idx == changed_node
+    )
+    extra = layout.extras[slot]
+    changed_input = layout.input_ids.clone()
+    replacement = _alternate_token(
+        int(extra.token),
+        int(model.config.vocab_size),
+        mask_id,
+    )
+    changed_input[0, fed_count + slot] = replacement
+    intervened = _layout_log_probs(model, layout, mask_id, changed_input)
+
+    def compare(first: np.ndarray, second: np.ndarray) -> dict[str, Any]:
+        p_first = np.exp(first.astype(np.float64))
+        p_second = np.exp(second.astype(np.float64))
+        return {
+            "max_abs_probability_delta": float(np.max(np.abs(p_first - p_second))),
+            "kl_baseline_to_candidate": _kl(first, second),
+            "top1_changed": bool(np.argmax(first) != np.argmax(second)),
+        }
+
+    row = layout.q_rows[readout]
+    index = layout.logits_index[row]
+    noise = [compare(baseline_runs[0][index], run[index]) for run in baseline_runs[1:]]
+    intervention = compare(baseline_runs[0][index], intervened[index])
+    return {
+        "readout_tree": readout[0],
+        "readout_node": readout[1],
+        "readout_depth": layout.tree_nodes[readout[0]][readout[1]].depth,
+        "changed_tree": changed_tree,
+        "changed_node": changed_node,
+        "original_token": extra.token,
+        "replacement_token": replacement,
+        "intervention": intervention,
+        "numeric_noise_baseline": {
+            "replicate_pairs": len(noise),
+            "max_abs_probability_delta": max(
+                item["max_abs_probability_delta"] for item in noise
+            ),
+            "max_kl_baseline_to_candidate": max(
+                item["kl_baseline_to_candidate"] for item in noise
+            ),
+            "top1_changed_count": sum(item["top1_changed"] for item in noise),
+        },
+    }
+
+
+def _run_paired_interventions(
+    model: Any,
+    snapshot: dict[str, Any],
+    mask_id: int,
+    device: torch.device,
+) -> dict[str, Any]:
+    left, right, left_anchor = map(int, snapshot["gap"][:3])
+    right_anchor = snapshot["gap"][3]
+    if right_anchor is None or right - left + 1 < 4:
+        raise ValueError("Paired intervention requires a bidirectional gap of length >= 4")
+    right_anchor = int(right_anchor)
+    gap = Gap(left, right, left_anchor, right_anchor)
+    values = np.asarray(snapshot["x"], dtype=np.int64)
+    reference = [int(token) for token in snapshot["final"]]
+    vocab_size = int(model.config.vocab_size)
+    p0, p1, p2 = left, left + 1, left + 2
+    alternate_root = _alternate_token(reference[p0], vocab_size, mask_id)
+    alternate_deep = _alternate_token(reference[p2], vocab_size, mask_id)
+    nodes = [
+        TreeNode(0, -1, 1, p0, reference[p0], p1, [0]),
+        TreeNode(1, -1, 1, p0, alternate_root, p1, [1]),
+        TreeNode(2, 0, 2, p1, reference[p1], p2, [0, 2]),
+        TreeNode(3, 2, 3, p2, reference[p2], p2 + 1, [0, 2, 3]),
+        TreeNode(4, 2, 3, p2, alternate_deep, p2 + 1, [0, 2, 4]),
+    ]
+    nodes[0].children[reference[p1]] = 2
+    nodes[2].children[reference[p2]] = 3
+    nodes[2].children[alternate_deep] = 4
+    right_tree = DraftTree(
+        0,
+        gap,
+        1,
+        left_anchor,
+        int(values[left_anchor]),
+        p0,
+        nodes,
+        {reference[p0]: 0, alternate_root: 1},
+    )
+    left_tree_node = TreeNode(
+        0, -1, 1, right, reference[right], right - 1, [0]
+    )
+    left_tree = DraftTree(
+        1,
+        gap,
+        -1,
+        right_anchor,
+        int(values[right_anchor]),
+        right,
+        [left_tree_node],
+        {reference[right]: 0},
+    )
+    state = DecodeState(
+        x=values.copy(),
+        x_gpu=torch.as_tensor(values, dtype=torch.long, device=device).unsqueeze(0),
+        prompt_len=int(snapshot["bs"]),
+        N=len(values),
+        bs=int(snapshot["bs"]),
+        be=int(snapshot["be"]),
+    )
+    layout = build_layout(
+        state,
+        DraftPlan([gap], [right_tree, left_tree]),
+        {
+            "decode": {"cache": "none"},
+            "model": {"mask_id": mask_id},
+            "debug": {"check_invariants": True},
+        },
+        layout="ours",
+    )
+    baseline_runs = [
+        _layout_log_probs(model, layout, mask_id)
+        for _ in range(3)
+    ]
+    cases = (
+        ("current_depth1", (0, 0), 0, 2),
+        ("sibling_depth1", (0, 0), 0, 1),
+        ("current_depth2", (0, 2), 0, 3),
+        ("sibling_depth3", (0, 3), 0, 4),
+        ("opposite_direction_tree", (0, 3), 1, 0),
+    )
+    results = {
+        name: _paired_intervention_case(
+            layout,
+            model,
+            mask_id,
+            baseline_runs,
+            readout,
+            changed_tree,
+            changed_node,
+        )
+        for name, readout, changed_tree, changed_node in cases
+    }
+    return {
+        "sample_id": snapshot["sample_id"],
+        "snapshot_index": snapshot["snapshot_index"],
+        "gap": [left, right],
+        "dtype": str(next(model.parameters()).dtype),
+        "sequence_length": len(values),
+        "query_rows": len(layout.fed_positions) + len(layout.extras),
+        "extra_rows": len(layout.extras),
+        "cases": results,
+    }
 
 
 def _kl(reference: np.ndarray, candidate: np.ndarray) -> float:
@@ -317,6 +499,9 @@ def _analyze_snapshot(
     perturb_depth = perturb_rng.randrange(draft_count)
     perturbed_tokens = list(reference_tokens)
     perturbed_tokens[perturb_depth] = _second_token(exact_correct[perturb_depth])
+    replacement_matches_reference = (
+        perturbed_tokens[perturb_depth] == reference_tokens[perturb_depth]
+    )
 
     results: dict[str, Any] = {
         "sample_id": snapshot["sample_id"],
@@ -326,6 +511,13 @@ def _analyze_snapshot(
         "draft_count": draft_count,
         "perturbed_index": perturb_depth,
         "perturbed_depth": perturb_depth + 1,
+        "perturbation": {
+            "reference_token": reference_tokens[perturb_depth],
+            "replacement_token": perturbed_tokens[perturb_depth],
+            "same_as_reference": replacement_matches_reference,
+            "actually_changed": not replacement_matches_reference,
+            "methods": {},
+        },
         "simsd_i3_detected": False,
     }
     exact_conditions: dict[str, np.ndarray] = {"correct": exact_correct}
@@ -350,7 +542,7 @@ def _analyze_snapshot(
             for depth, (reference, estimate) in enumerate(zip(exact, approximate), start=1):
                 bucket = metrics["by_method"][method][condition][depth]
                 delta = _record_distribution(
-                    bucket, reference, estimate, tokens[depth - 1]
+                    bucket, reference, estimate, reference_tokens[depth - 1]
                 )
                 depth_results.append(
                     {
@@ -358,19 +550,46 @@ def _analyze_snapshot(
                         "kl_exact_to_layout": _kl(reference, estimate),
                         "top1_match": bool(np.argmax(reference) == np.argmax(estimate)),
                         "delta_logp_reference": delta,
+                        "decision_agreement": {
+                            str(tau): (
+                                _decision(reference, tau) == _decision(estimate, tau)
+                            )
+                            for tau in _DECISION_THRESHOLDS
+                        },
                     }
                 )
                 if condition == "perturbed" and depth == perturb_depth + 1:
+                    proposal_token = perturbed_tokens[perturb_depth]
+                    proposal_delta = float(
+                        estimate[proposal_token] - reference[proposal_token]
+                    )
                     perturbed_bucket = metrics["perturbed_effects"][method]
                     perturbed_bucket["count"] += 1
-                    perturbed_bucket["inflation_sum"] += delta
+                    perturbed_bucket["inflation_sum"] += proposal_delta
+                    perturbed_bucket["same_as_reference_count"] += int(
+                        replacement_matches_reference
+                    )
+                    false_accepts = {}
                     for tau in _DECISION_THRESHOLDS:
                         exact_decision = _decision(reference, tau)
                         layout_decision = _decision(estimate, tau)
-                        perturbed_bucket["false_accept"][str(tau)] += int(
+                        false_accept = int(
                             layout_decision == tokens[perturb_depth]
                             and exact_decision != tokens[perturb_depth]
                         )
+                        false_accepts[str(tau)] = bool(false_accept)
+                        perturbed_bucket["false_accept"][str(tau)] += false_accept
+                        if not replacement_matches_reference:
+                            perturbed_bucket["changed_false_accept"][str(tau)] += (
+                                false_accept
+                            )
+                    if not replacement_matches_reference:
+                        perturbed_bucket["changed_count"] += 1
+                        perturbed_bucket["changed_inflation_sum"] += proposal_delta
+                    results["perturbation"]["methods"][method] = {
+                        "logp_inflation": proposal_delta,
+                        "false_accept": false_accepts,
+                    }
             results.setdefault(condition, {})[method] = depth_results
 
     noise_by_depth = []
@@ -410,6 +629,29 @@ def _serialize_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
                     tau: count / values["count"] if values["count"] else None
                     for tau, count in values["false_accept"].items()
                 },
+                "replacement_token_same_as_reference_count": values[
+                    "same_as_reference_count"
+                ],
+                "replacement_token_changed_count": values["changed_count"],
+                "replacement_token_same_as_reference_rate": (
+                    values["same_as_reference_count"] / values["count"]
+                    if values["count"]
+                    else None
+                ),
+                "actually_changed_subset": {
+                    "count": values["changed_count"],
+                    "mean_logp_inflation_at_perturbed_depth": (
+                        values["changed_inflation_sum"] / values["changed_count"]
+                        if values["changed_count"]
+                        else None
+                    ),
+                    "false_accept_rate": {
+                        tau: count / values["changed_count"]
+                        if values["changed_count"]
+                        else None
+                        for tau, count in values["changed_false_accept"].items()
+                    },
+                },
             }
             for method, values in metrics["perturbed_effects"].items()
         },
@@ -441,12 +683,135 @@ def _make_metrics() -> dict[str, Any]:
             method: {
                 "count": 0,
                 "inflation_sum": 0.0,
+                "same_as_reference_count": 0,
+                "changed_count": 0,
+                "changed_inflation_sum": 0.0,
                 "false_accept": {str(tau): 0 for tau in _DECISION_THRESHOLDS},
+                "changed_false_accept": {
+                    str(tau): 0 for tau in _DECISION_THRESHOLDS
+                },
             }
             for method in ("ours", "simsd_chain")
         },
         "noise_floor": defaultdict(
             lambda: {"count": 0, "kl_sum": 0.0, "top1_mismatch": 0}
+        ),
+    }
+
+
+def _sample_bootstrap_summary(
+    values_by_sample: dict[str, list[float]],
+    rng: np.random.Generator,
+    replicates: int,
+) -> dict[str, Any]:
+    sample_means = np.asarray(
+        [
+            float(np.mean(values_by_sample[sample_id]))
+            for sample_id in sorted(values_by_sample)
+        ],
+        dtype=np.float64,
+    )
+    if not len(sample_means):
+        return {
+            "sample_count": 0,
+            "snapshot_observations": 0,
+            "sample_weighted_mean": None,
+            "bootstrap_95ci": [None, None],
+        }
+    indices = rng.integers(
+        0,
+        len(sample_means),
+        size=(replicates, len(sample_means)),
+    )
+    estimates = sample_means[indices].mean(axis=1)
+    return {
+        "sample_count": len(sample_means),
+        "snapshot_observations": sum(len(values) for values in values_by_sample.values()),
+        "sample_weighted_mean": float(sample_means.mean()),
+        "bootstrap_95ci": [
+            float(np.quantile(estimates, 0.025)),
+            float(np.quantile(estimates, 0.975)),
+        ],
+    }
+
+
+def _sample_level_bootstrap(
+    snapshot_results: list[dict[str, Any]],
+    seed: int,
+    replicates: int = 1000,
+) -> dict[str, Any]:
+    metric_values: dict[tuple[str, str, str, str], dict[str, list[float]]] = {}
+    perturb_values: dict[tuple[str, str, str], dict[str, list[float]]] = {}
+    replacement_matches: dict[str, list[float]] = {}
+
+    def add(
+        buckets: dict[Any, dict[str, list[float]]],
+        key: Any,
+        sample_id: str,
+        value: float,
+    ) -> None:
+        buckets.setdefault(key, {}).setdefault(sample_id, []).append(float(value))
+
+    for result in snapshot_results:
+        sample_id = str(result["sample_id"])
+        for condition in ("correct", "perturbed"):
+            for method in ("ours", "simsd_chain"):
+                for item in result[condition][method]:
+                    depth = str(item["depth"])
+                    for metric, value in (
+                        ("mean_kl_exact_to_layout", item["kl_exact_to_layout"]),
+                        ("top1_agreement", item["top1_match"]),
+                        ("mean_delta_logp_reference", item["delta_logp_reference"]),
+                    ):
+                        add(metric_values, (method, condition, depth, metric), sample_id, value)
+                    for tau, value in item["decision_agreement"].items():
+                        add(
+                            metric_values,
+                            (method, condition, depth, f"decision_agreement_{tau}"),
+                            sample_id,
+                            value,
+                        )
+
+        perturbation = result["perturbation"]
+        same_reference = bool(perturbation["same_as_reference"])
+        replacement_matches.setdefault(sample_id, []).append(float(same_reference))
+        for method, effect in perturbation["methods"].items():
+            for subset in ("all", "actually_changed"):
+                if subset == "actually_changed" and not perturbation["actually_changed"]:
+                    continue
+                add(
+                    perturb_values,
+                    (subset, method, "mean_logp_inflation"),
+                    sample_id,
+                    effect["logp_inflation"],
+                )
+                for tau, value in effect["false_accept"].items():
+                    add(
+                        perturb_values,
+                        (subset, method, f"false_accept_rate_{tau}"),
+                        sample_id,
+                        value,
+                    )
+
+    rng = np.random.default_rng(seed)
+    by_method: dict[str, Any] = {}
+    for (method, condition, depth, metric), values in sorted(metric_values.items()):
+        by_method.setdefault(method, {}).setdefault(condition, {}).setdefault(depth, {})[
+            metric
+        ] = _sample_bootstrap_summary(values, rng, replicates)
+
+    perturbed_effects: dict[str, Any] = {}
+    for (subset, method, metric), values in sorted(perturb_values.items()):
+        perturbed_effects.setdefault(subset, {}).setdefault(method, {})[metric] = (
+            _sample_bootstrap_summary(values, rng, replicates)
+        )
+    return {
+        "unit": "sample_id; snapshots are averaged within each sample before resampling",
+        "bootstrap_replicates": replicates,
+        "by_method": by_method,
+        "perturbed_effects": perturbed_effects,
+        "replacement_token_same_as_reference_rate": _sample_bootstrap_summary(
+            replacement_matches, rng, replicates
         ),
     }
 
@@ -646,6 +1011,7 @@ def run_fidelity(config: dict[str, Any], root: Path) -> Path:
     perturb_rng = random.Random(seed + 1)
     snapshot_results_path = run_dir / "fidelity_events.jsonl"
     simsd_i3_count = 0
+    snapshot_results: list[dict[str, Any]] = []
     with snapshot_results_path.open("w", encoding="utf-8") as result_file:
         for index, snapshot in enumerate(snapshots):
             result = _analyze_snapshot(
@@ -657,11 +1023,38 @@ def run_fidelity(config: dict[str, Any], root: Path) -> Path:
                 metrics,
             )
             simsd_i3_count += int(result["simsd_i3_detected"])
+            snapshot_results.append(result)
             result_file.write(json.dumps(result, ensure_ascii=False) + "\n")
             result_file.flush()
             if (index + 1) % 10 == 0 or index + 1 == len(snapshots):
                 LOGGER.info("Fidelity analysis %d/%d complete", index + 1, len(snapshots))
 
+    eligible_intervention_snapshots = [
+        snapshot
+        for snapshot in snapshots
+        if snapshot["gap"][3] is not None
+        and int(snapshot["gap"][1]) - int(snapshot["gap"][0]) + 1 >= 4
+    ]
+    if not eligible_intervention_snapshots:
+        raise RuntimeError(
+            "No cached snapshot supports a bidirectional length-4 paired intervention"
+        )
+    paired_interventions = _run_paired_interventions(
+        model,
+        eligible_intervention_snapshots[0],
+        int(config["model"]["mask_id"]),
+        device,
+    )
+    for case in paired_interventions["cases"].values():
+        intervention = case["intervention"]
+        noise = case["numeric_noise_baseline"]
+        case["within_numeric_noise"] = (
+            intervention["max_abs_probability_delta"]
+            <= max(noise["max_abs_probability_delta"] * 10, 1e-7)
+            and intervention["kl_baseline_to_candidate"]
+            <= max(noise["max_kl_baseline_to_candidate"] * 10, 1e-10)
+            and not intervention["top1_changed"]
+        )
     fidelity = {
         "dataset": "gsm8k",
         "split": "dev",
@@ -671,6 +1064,11 @@ def run_fidelity(config: dict[str, Any], root: Path) -> Path:
         "max_snapshots_per_sample": 10,
         "dtype": config["model"]["dtype"],
         "metrics": _serialize_metrics(metrics),
+        "sample_level_bootstrap": _sample_level_bootstrap(
+            snapshot_results,
+            seed + 2,
+        ),
+        "paired_interventions_bf16": paired_interventions,
         "simsd_i3_detected_snapshots": simsd_i3_count,
     }
     (run_dir / "fidelity.json").write_text(

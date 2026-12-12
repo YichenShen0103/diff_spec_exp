@@ -84,10 +84,10 @@ python scripts/run_fidelity.py --method configs/methods/fastdllm_none.yaml
 The run stores aggregate exact-vs-layout metrics in `fidelity.json`; sampled
 pre-step states and per-snapshot measurements are kept locally in ignored
 `snapshots.jsonl` and `fidelity_events.jsonl` files. The implemented
-`simsd_chain` mask follows §8.5 of the implementation specification. The
-currently published SimSD-release source targets SDAR block-causal verification
-and does not expose a directly comparable LLaDA chain layout; this mismatch is
-recorded as `TODO(spec)` rather than silently substituting a different design.
+`simsd_chain` mask is a specification-derived §8.5 LLaDA adaptation, not a
+claim to reproduce the official SimSD implementation. Its metrics are
+diagnostic comparisons only. The output also includes sample-level bootstrap
+intervals, paired non-path interventions, and a fixed-shape BF16 noise baseline.
 
 ## Official Fast-dLLM reference
 

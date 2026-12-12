@@ -67,6 +67,7 @@ def _layout_kind(config: dict[str, Any], override: str | None) -> str:
 
 def _chain_extras(
     tree: DraftTree,
+    slot_offset: int,
 ) -> tuple[list[ExtraToken], list[int], list[int], list[int]]:
     nodes = tree.chain()
     if not nodes:
@@ -83,16 +84,16 @@ def _chain_extras(
     d_slots: list[int] = []
     q_slots: list[int] = []
     for node in nodes:
-        node.d_slot = len(extras)
+        node.d_slot = slot_offset + len(extras)
         d_slots.append(node.d_slot)
         extras.append(ExtraToken("simsd_d", tree.tid, node.idx, node.pos, node.tok, node.depth))
-        node.q_slot = len(extras)
+        node.q_slot = slot_offset + len(extras)
         q_slots.append(node.q_slot)
         extras.append(
             ExtraToken("simsd_q", tree.tid, node.idx, node.pos, None, node.depth)
         )
     terminal_depth = len(nodes) + 1
-    terminal_slot = len(extras)
+    terminal_slot = slot_offset + len(extras)
     extras.append(
         ExtraToken(
             "simsd_q",
@@ -153,7 +154,7 @@ def build_layout(
                 q = ExtraToken("q", tree.tid, node.idx, node.target, mask_id, node.depth)
                 extras.append(q)
         else:
-            current, d_slots, q_slots, chain_positions = _chain_extras(tree)
+            current, d_slots, q_slots, chain_positions = _chain_extras(tree, len(extras))
             extras.extend(current)
             simsd_slots[tree.tid] = (d_slots, q_slots, chain_positions)
 
@@ -198,19 +199,6 @@ def build_layout(
         mask = torch.zeros((query_count, key_count), dtype=torch.bool)
         mask[:fed_count, : cache_length + fed_count] = True
         fed_columns = {position: cache_length + row for row, position in enumerate(fed)}
-        all_chain_positions: dict[int, set[int]] = {}
-        if layout_kind == "simsd_chain":
-            all_chain_positions = {
-                tid: set(chain_positions)
-                for tid, (_, _, chain_positions) in simsd_slots.items()
-            }
-
-        for row in range(fed_count):
-            if layout_kind == "simsd_chain":
-                position = fed[row]
-                for chain_positions in all_chain_positions.values():
-                    if position in chain_positions:
-                        mask[row, fed_columns[position]] = False
 
         for tree in plan.trees:
             tree_slots = [
@@ -243,10 +231,8 @@ def build_layout(
                         if kind == "q":
                             mask[draft_row, cache_length + fed_count + node.q_slot] = True
             else:
-                # TODO(spec): the current SimSD-release source implements SDAR
-                # block-causal verification, not this LLaDA chain layout.
-                # Keep the explicitly specified §8.5 mask until its intended
-                # upstream LLaDA variant is identified.
+                # This is the specification-derived LLaDA chain adaptation,
+                # not a claim to reproduce the current upstream SimSD release.
                 d_slots, q_slots, chain_positions = simsd_slots[tree.tid]
                 for extra_slot in tree_slots:
                     row = fed_count + extra_slot
