@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 from copy import deepcopy
@@ -35,7 +36,7 @@ def _m2_config(config: dict[str, Any], root: Path) -> dict[str, Any]:
     )
     result["drafter"] = {
         **tree,
-        "template": "t16",
+        "template_name": "t16",
         "tau_spec": 0.9,
         "depth1_rule": "tau_spec",
         "gap_policy": "no_touch",
@@ -66,6 +67,9 @@ def run_gap_stats(config: dict[str, Any], root: Path) -> Path:
         yaml.safe_dump(config, sort_keys=False), encoding="utf-8"
     )
     (run_dir / "git_commit.txt").write_text(_git_state(root), encoding="utf-8")
+    config_hash = hashlib.sha256(
+        yaml.safe_dump(config, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
@@ -91,27 +95,55 @@ def run_gap_stats(config: dict[str, Any], root: Path) -> Path:
         )
     LOGGER.info("Warmup complete for %d samples", warmup_count)
 
+    first_pass_path = run_dir / "first_pass.jsonl"
+    first_pass_meta_path = run_dir / "first_pass.meta.json"
     first_pass: list[dict[str, Any]] = []
-    for index, example in enumerate(examples):
-        prompt = _prompt_ids(tokenizer, example, "gsm8k")
-        output_text, metrics, token_ids = generate(
-            model,
-            prompt,
-            config,
-            tokenizer,
-            special_ids,
-            eos_id,
-            return_token_ids=True,
+    if first_pass_path.exists() or first_pass_meta_path.exists():
+        if not first_pass_path.is_file() or not first_pass_meta_path.is_file():
+            raise RuntimeError("Incomplete first-pass cache; remove both cache files to rerun")
+        metadata = json.loads(first_pass_meta_path.read_text(encoding="utf-8"))
+        if metadata.get("config_sha256") != config_hash:
+            raise RuntimeError("First-pass cache was produced with a different config")
+        for line_number, line in enumerate(
+            first_pass_path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            sample = json.loads(line)
+            index = len(first_pass)
+            if index >= len(examples) or sample.get("id") != examples[index]["id"]:
+                raise RuntimeError(f"First-pass cache has unexpected sample at line {line_number}")
+            first_pass.append(sample)
+        if len(first_pass) > len(examples):
+            raise RuntimeError("First-pass cache contains more samples than this run")
+        LOGGER.info("Resuming first pass from %d/%d cached samples", len(first_pass), len(examples))
+    else:
+        first_pass_meta_path.write_text(
+            json.dumps({"config_sha256": config_hash}) + "\n", encoding="utf-8"
         )
-        first_pass.append(
-            {
+
+    with first_pass_path.open("a", encoding="utf-8") as first_pass_file:
+        for index in range(len(first_pass), len(examples)):
+            example = examples[index]
+            prompt = _prompt_ids(tokenizer, example, "gsm8k")
+            output_text, metrics, token_ids = generate(
+                model,
+                prompt,
+                config,
+                tokenizer,
+                special_ids,
+                eos_id,
+                return_token_ids=True,
+            )
+            sample = {
+                "id": example["id"],
                 "output_text": output_text,
                 "token_ids": token_ids,
                 "metrics": metrics,
             }
-        )
-        if (index + 1) % 10 == 0 or index + 1 == len(examples):
-            LOGGER.info("First pass completed %d/%d samples", index + 1, len(examples))
+            first_pass.append(sample)
+            first_pass_file.write(json.dumps(sample, ensure_ascii=False) + "\n")
+            first_pass_file.flush()
+            if (index + 1) % 10 == 0 or index + 1 == len(examples):
+                LOGGER.info("First pass completed %d/%d samples", index + 1, len(examples))
 
     drafter_config = config["drafter"]
     stats_hook = GapStatsHook(

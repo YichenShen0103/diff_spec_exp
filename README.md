@@ -69,6 +69,8 @@ python scripts/run_gap_stats.py --method configs/methods/fastdllm_none.yaml
 The script compares the first-pass outputs with the hooked replay, excludes
 mismatched trajectories from gap statistics, and writes aggregate statistics
 to `gap_stats.json` plus per-step/per-gap records to `gap_events.jsonl`.
+First-pass outputs are cached with a config fingerprint so interrupted runs can
+resume without regenerating completed samples.
 
 ## Official Fast-dLLM reference
 

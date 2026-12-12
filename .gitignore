@@ -7,4 +7,6 @@ dist/
 outputs/*/samples.jsonl
 outputs/*/samples.jsonl.gz
 outputs/*/gap_events.jsonl
+outputs/*/first_pass.jsonl
+outputs/*/first_pass.meta.json
 .local-eval/
