@@ -6,7 +6,7 @@ model:
   expected_eos_id: 126081
   expected_eot_id: 126348
 decode:
-  gen_length: 256
+  gen_length: 512
   block_length: 32
   temperature: 0.0
   base_rule: threshold
@@ -33,7 +33,7 @@ eval:
   dataset: gsm8k
   split: test
   limit: null
-  warmup: 3
+  warmup: 10
   seed: 0
   out_dir: outputs
   tag: ""

@@ -13,3 +13,5 @@ outputs/*/snapshots.jsonl
 outputs/*/snapshots.meta.json
 outputs/*/fidelity_events.jsonl
 .local-eval/
+.backup/
+outputs/

@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+import numpy as np
+
 from dlmsd.spec.tables import NeighborTables, PrevMarginals
 
 
@@ -13,12 +15,30 @@ def candidates(
     tables: NeighborTables,
     prev: PrevMarginals,
     config: dict[str, Any],
+    *, depth: int | None = None,
 ) -> list[int]:
     if direction not in {-1, 1}:
         raise ValueError("direction must be +1 (right) or -1 (left)")
     source = config.get("cand_source", "mix")
     if source not in {"table", "marg", "mix"}:
         raise ValueError(f"Unknown candidate source {source!r}")
+
+    if config.get("depth1_source", "inherit") == "marg" and depth == 1:
+        source = "marg"
+    if config.get("mix_scoring", "rank") == "probability" and source == "mix":
+        marginal = prev.get(pos)
+        m = {} if marginal is None else {int(t): float(p) for t, p in zip(marginal.tok, marginal.p) if 0 <= int(t) < tables.S.shape[0] and int(t) != tables.mask_id and np.isfinite(p) and p > 0}
+        total = sum(m.values())
+        if total:
+            m = {t: p / total for t, p in m.items()}
+        tab = tables.read_probs("S" if direction == 1 else "Pd", int(ptok))
+        if not m:
+            scores = tab
+        elif not tab:
+            scores = m
+        else:
+            scores = {t: float(config.get("w_marg", 0.6))*m.get(t, 0.0) + float(config.get("w_table", 0.4))*tab.get(t, 0.0) for t in set(m) | set(tab)}
+        return sorted(scores, key=lambda t: (-scores[t], t))
 
     scores: defaultdict[int, float] = defaultdict(float)
     if source in {"table", "mix"}:

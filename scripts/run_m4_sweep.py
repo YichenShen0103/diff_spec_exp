@@ -15,10 +15,10 @@ from dlmsd.eval.runner import _load_model, run_evaluation
 from dlmsd.utils.config import load_config
 
 
-OURS_TEMPLATES = ("chain4", "small8", "t16")
-SPEC_THRESHOLDS = (0.6, 0.7, 0.8, 0.9)
-BASE_THRESHOLDS = (0.7, 0.8, 0.9, 0.95)
-CACHE_MODES = ("none", "dual")
+OURS_TEMPLATES = ("chain4", "root6")
+SPEC_THRESHOLDS = (0.6, 0.7, 0.8)
+BASE_THRESHOLDS = (0.9,)
+CACHE_MODES = ("dual",)
 
 
 def _tag_number(value: float) -> str:
@@ -29,24 +29,6 @@ def _sweep_configs(
     root: Path, device: str, model_name: str, tag_prefix: str
 ) -> list[tuple[str, str, dict[str, Any]]]:
     configs = []
-    for template in OURS_TEMPLATES:
-        for threshold in SPEC_THRESHOLDS:
-            for cache in CACHE_MODES:
-                tag = f"{tag_prefix}_{template}_spec{_tag_number(threshold)}_{cache}"
-                overrides = [
-                    "eval.dataset=gsm8k",
-                    "eval.split=dev",
-                    "eval.limit=200",
-                    f"eval.tag={tag}",
-                    f"model.device={device}",
-                    f"model.name={model_name}",
-                    f"drafter.template={template}",
-                    f"drafter.tau_spec={threshold}",
-                    f"decode.cache={cache}",
-                ]
-                config = load_config("configs/methods/ours.yaml", overrides, root)
-                configs.append((tag, "configs/methods/ours.yaml", config))
-
     for threshold in BASE_THRESHOLDS:
         for cache in CACHE_MODES:
             tag = f"{tag_prefix}_fastdllm_base{_tag_number(threshold)}_{cache}"
@@ -65,6 +47,24 @@ def _sweep_configs(
                 root,
             )
             configs.append((tag, method, config))
+    for template in OURS_TEMPLATES:
+        for threshold in SPEC_THRESHOLDS:
+            for cache in CACHE_MODES:
+                tag = f"{tag_prefix}_{template}_spec{_tag_number(threshold)}_{cache}"
+                overrides = [
+                    "eval.dataset=gsm8k",
+                    "eval.split=dev",
+                    "eval.limit=200",
+                    f"eval.tag={tag}",
+                    f"model.device={device}",
+                    f"model.name={model_name}",
+                    f"drafter.template={template}",
+                    f"drafter.tau_spec={threshold}",
+                    f"decode.cache={cache}",
+                ]
+                config = load_config("configs/methods/ours.yaml", overrides, root)
+                configs.append((tag, "configs/methods/ours.yaml", config))
+
     return configs
 
 

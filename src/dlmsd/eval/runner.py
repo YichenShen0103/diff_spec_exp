@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import subprocess
+import time
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -16,7 +19,7 @@ from dlmsd.models.llada.modeling_llada import LLaDAModelLM
 from dlmsd.decoding.engine import generate
 from dlmsd.spec.drafter import TreeDrafter
 from dlmsd.eval.code_exec import humaneval_correct
-from dlmsd.eval.datasets import load_examples, make_user_message
+from dlmsd.eval.datasets import load_examples, load_gsm8k_train, make_user_message
 from dlmsd.eval.gsm8k import extract_answer, is_correct
 from dlmsd.eval.metrics import summarize_samples
 from dlmsd.utils.seed import seed_everything
@@ -132,27 +135,72 @@ def run_evaluation(
     )
 
     model, tokenizer, special_ids, eos_id = model_bundle or _load_model(config)
-    warmup_drafter = _make_drafter(model, config)
-    warmup_count = min(int(config["eval"]["warmup"]), len(examples))
-    for example in examples[:warmup_count]:
+    evaluation = config["eval"]
+    warmup_count = int(evaluation["warmup"])
+    if evaluation["warmup_source"] == "gsm8k_train":
+        warm_examples = load_gsm8k_train(int(evaluation["warmup_start"]), warmup_count)
+        if len(warm_examples) != warmup_count:
+            raise ValueError(f"Insufficient GSM8K warmup examples: requested {warmup_count}, got {len(warm_examples)}")
+        if len({e["id"] for e in warm_examples}) != warmup_count:
+            raise ValueError("GSM8K warmup examples contain duplicate source indices")
+        normalize = lambda s: " ".join(s.split())
+        main_questions = {normalize(e["question"]) for e in examples if "question" in e}
+        if any(normalize(e["question"]) in main_questions for e in warm_examples):
+            raise ValueError("GSM8K warmup question overlaps the evaluation set")
+        if dataset_name == "gsm8k" and evaluation["split"] == "dev" and int(evaluation.get("limit") or 200) > 0:
+            if int(evaluation["warmup_start"]) < 200 and int(evaluation["warmup_start"]) + warmup_count > 0:
+                raise ValueError("GSM8K warmup source indices overlap gsm8k dev train[:200]")
+    else:
+        warm_examples = examples[:min(warmup_count, len(examples))]
+    warm_cfg = deepcopy(config)
+    warm_cfg["drafter"]["reset_tables_per_sample"] = False
+    warmup_drafter = _make_drafter(model, warm_cfg)
+    warm_nfe = 0
+    warm_started = time.perf_counter()
+    for example in warm_examples:
         prompt_ids = _prompt_ids(tokenizer, example, dataset_name)
-        generate(
+        _, warm_metrics = generate(
             model,
             prompt_ids,
-            config,
+            warm_cfg,
             tokenizer,
             special_ids,
             eos_id,
             drafter=warmup_drafter,
         )
-    LOGGER.info("Warmup complete for %d samples", warmup_count)
+        warm_nfe += warm_metrics["nfe"]
+    warm_seconds = time.perf_counter() - warm_started
+    LOGGER.info("Warmup complete for %d samples", len(warm_examples))
 
     drafter = _make_drafter(model, config)
+    if drafter is not None and evaluation["reuse_warmup_tables"]:
+        drafter.tables = warmup_drafter.tables.clone()
+    if drafter is not None:
+        drafter.initial_tables = drafter.tables.clone()
+
+    def table_digest(tables):
+        digest = hashlib.sha256()
+        for name in ("S", "Pd", "S_acc", "Pd_acc", "S_prob", "Pd_prob"):
+            array = getattr(tables, name)
+            digest.update(str(array.shape).encode()); digest.update(array.dtype.str.encode()); digest.update(array.tobytes(order="C"))
+        return digest.hexdigest()
+
+    warm_digest = table_digest(warmup_drafter.tables) if warmup_drafter is not None else None
+    warm_summary = None
+    if drafter is not None:
+        warm_summary = {"sha256": table_digest(drafter.tables), "warmup_sha256": warm_digest, "S_nonempty_rows": int((drafter.tables.S[:, 0] >= 0).sum()), "Pd_nonempty_rows": int((drafter.tables.Pd[:, 0] >= 0).sum()), "source": evaluation["warmup_source"], "n": len(warm_examples), "nfe": warm_nfe, "time_s": warm_seconds}
+        if evaluation["reuse_warmup_tables"] and warm_summary["sha256"] != warm_digest:
+            raise AssertionError("Warmup table inheritance digest mismatch")
+        (run_dir / "warmup.json").write_text(json.dumps(warm_summary, indent=2)+"\n", encoding="utf-8")
     samples: list[dict[str, Any]] = []
     sample_path = run_dir / "samples.jsonl"
     with sample_path.open("w", encoding="utf-8") as output_file:
         for index, example in enumerate(examples):
             prompt_ids = _prompt_ids(tokenizer, example, dataset_name)
+            if drafter is not None:
+                drafter.reset_sample()
+                if index == 0 and evaluation["reuse_warmup_tables"] and table_digest(drafter.tables) != warm_summary["sha256"]:
+                    raise AssertionError("Warmup table inheritance digest mismatch")
             output_text, decode_metrics = generate(
                 model,
                 prompt_ids,
@@ -176,6 +224,8 @@ def run_evaluation(
 
     summary = summarize_samples(samples, dataset_name, method_name)
     summary["cache"] = cache
+    if warm_summary is not None:
+        summary["warmup"] = warm_summary
     (run_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

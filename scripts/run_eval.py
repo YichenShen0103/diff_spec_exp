@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 
 from dlmsd.eval.runner import run_evaluation
-from dlmsd.utils.config import load_config
+from dlmsd.utils.config import load_config, validate_config
 
 
 def main() -> None:
@@ -17,6 +17,7 @@ def main() -> None:
     if args.profile:
         overrides.append("debug.profile=true")
     config = load_config(args.method, overrides, root)
+    validate_config(config)
     run_dir = run_evaluation(config, root, args.method)
     print(run_dir)
 

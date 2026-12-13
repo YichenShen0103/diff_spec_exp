@@ -99,7 +99,7 @@ def build_tree(
             continue
         if parent_template not in candidate_cache:
             candidate_cache[parent_template] = candidates(
-                parent_token, pos, direction, tables, prev, config
+                parent_token, pos, direction, tables, prev, config, depth=depth
             )
         choices = candidate_cache[parent_template]
         if rank < 0 or rank >= len(choices):

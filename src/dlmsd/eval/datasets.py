@@ -66,6 +66,17 @@ def load_examples(name: str, split: str, limit: int | None = None) -> list[dict[
     return examples
 
 
+def load_gsm8k_train(start: int, count: int) -> list[dict[str, Any]]:
+    if count == 0:
+        return []
+    try:
+        from datasets import load_dataset
+    except ImportError as exc:
+        raise RuntimeError("Install the project dependencies to load benchmark datasets") from exc
+    dataset = load_dataset("openai/gsm8k", "main", split=f"train[{start}:{start + count}]")
+    return [{"id": f"gsm8k-train-{start + i}", "question": row["question"], "answer": row["answer"], "gold": row["answer"].split("####")[-1].strip()} for i, row in enumerate(dataset)]
+
+
 def make_user_message(example: dict[str, Any], dataset: str) -> str:
     if dataset == "gsm8k":
         return (
