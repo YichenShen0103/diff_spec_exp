@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +12,8 @@ from dlmsd.decoding.engine import generate
 from dlmsd.models.llada.configuration_llada import ActivationType, ModelConfig
 from dlmsd.models.llada.modeling_llada import LLaDAModel
 from dlmsd.models.llada.modeling_llada_orig import LLaDAModel as OriginalLLaDAModel
+from dlmsd.spec.drafter import TreeDrafter
+from dlmsd.utils.config import load_config
 
 
 torch.backends.cuda.matmul.allow_tf32 = False
@@ -183,6 +187,7 @@ def test_tree_commits_are_applied_once_to_decode_state():
     model = LLaDAModel(config).eval()
     tree_config = _config("none")
     tree_config["model"]["mask_id"] = 31
+    tree_config["debug"] = {"profile": True, "check_invariants": True}
     tree_config["drafter"] = {
         "enabled": True,
         "layout": "ours",
@@ -206,9 +211,15 @@ def test_tree_commits_are_applied_once_to_decode_state():
     assert metrics["tree_commits"] > 0
     assert metrics["n_committed"] == 8
     assert metrics["base_commits"] + metrics["tree_commits"] == 8
+    assert len(metrics["trees_per_step"]) == metrics["nfe"]
+    assert sum(metrics["internal_nodes_per_step"]) == metrics["tree_nodes"]
+    assert sum(metrics["extras_per_forward"]) == metrics["extras"]
+    assert sum(count * length for length, count in metrics["walk_added_histogram"].items()) == metrics["tree_commits"]
+    assert set(metrics["profile_time_s"]) == {"prepare", "layout", "forward", "readout", "accept", "update"}
 
 
-def test_vanilla_engine_matches_original_low_confidence_generation():
+@pytest.mark.parametrize("prompt", [[1, 3], [2, 6], [1, 4, 5]])
+def test_vanilla_engine_matches_original_low_confidence_generation(prompt):
     config = ModelConfig(
         d_model=16,
         n_heads=2,
@@ -229,7 +240,6 @@ def test_vanilla_engine_matches_original_low_confidence_generation():
     patched = LLaDAModel(config).eval()
     original = OriginalLLaDAModel(config).eval()
     original.load_state_dict(patched.state_dict())
-    prompt = [1, 3]
     gen_length = 8
     block_length = 4
     mask_id = 31
@@ -268,3 +278,52 @@ def test_vanilla_engine_matches_original_low_confidence_generation():
     )
 
     assert decoded == ",".join(str(token) for token in reference[0, len(prompt) :].tolist())
+
+
+@pytest.mark.gpu
+def test_real_checkpoint_tree_rejection_equivalence():
+    from dlmsd.eval.datasets import load_examples
+    from dlmsd.eval.runner import _load_model, _prompt_ids
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    checkpoint = Path(os.environ.get("LLADA_CHECKPOINT", ".local-eval/llada"))
+    if not checkpoint.is_dir():
+        pytest.skip("Set LLADA_CHECKPOINT to the local LLaDA-8B-Instruct checkpoint")
+
+    root = Path(__file__).resolve().parents[1]
+    config = load_config(
+        "configs/methods/ours.yaml",
+        [
+            f"model.name={checkpoint.resolve()}",
+            f"model.device={os.environ.get('LLADA_DEVICE', 'cuda:0')}",
+            "drafter.tau_spec=1.01",
+        ],
+        root,
+    )
+    model, tokenizer, special_ids, eos_id = _load_model(config)
+    prompts = [
+        _prompt_ids(tokenizer, example, "gsm8k")
+        for example in load_examples("gsm8k", "dev", 20)
+    ]
+    assert len(prompts) == 20
+    rates = {}
+    for cache in ("none", "prefix", "dual"):
+        config["decode"]["cache"] = cache
+        baseline = dict(config, drafter=dict(config["drafter"], enabled=False))
+        drafter = TreeDrafter(
+            model.config.vocab_size, config["drafter"], int(config["model"]["mask_id"])
+        )
+        matches = 0
+        for prompt in prompts:
+            expected, _ = generate(model, prompt, baseline, tokenizer, special_ids, eos_id)
+            actual, metrics = generate(
+                model, prompt, config, tokenizer, special_ids, eos_id, drafter=drafter
+            )
+            assert metrics["tree_commits"] == 0
+            assert metrics["tree_steps"] > 0
+            matches += int(actual == expected)
+        rates[cache] = matches / len(prompts)
+
+    print(f"LLaDA-8B bf16 text agreement by cache mode: {rates}")
+    assert all(rate >= 0.95 for rate in rates.values()), rates

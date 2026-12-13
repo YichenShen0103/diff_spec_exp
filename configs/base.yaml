@@ -38,4 +38,5 @@ eval:
   out_dir: outputs
   tag: ""
 debug:
+  check_invariants: false
   profile: false

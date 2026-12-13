@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -63,6 +64,21 @@ def generate(
     if decode["cache"] not in {"none", "prefix", "dual"}:
         raise ValueError(f"Unknown cache mode: {decode['cache']}")
     device = torch.device(model_config["device"])
+    profile = config.get("debug", {}).get("profile", False)
+    profile_times = dict.fromkeys(("prepare", "layout", "forward", "readout", "accept", "update"), 0.0)
+    trees_per_step: list[int] = []
+    nodes_per_step: list[int] = []
+    extras_per_forward: list[int] = []
+    walk_lengths: list[int] = []
+    segment_started = 0.0
+
+    def record_segment(name: str) -> None:
+        nonlocal segment_started
+        _sync(device)
+        now = time.perf_counter()
+        profile_times[name] += now - segment_started
+        segment_started = now
+
     mask_id = int(model_config["mask_id"])
     prompt_len = len(prompt_ids)
     total_length = prompt_len + int(decode["gen_length"])
@@ -76,8 +92,6 @@ def generate(
             config["drafter"],
             mask_id,
         )
-    if drafter is not None:
-        drafter.reset_sample()
     state.stats.update(
         {
             "tree_steps": 0,
@@ -93,13 +107,22 @@ def generate(
 
     _sync(generated_device)
     started = time.perf_counter()
+    if drafter is not None:
+        drafter.reset_sample()
     for block_start in range(prompt_len, total_length, int(decode["block_length"])):
         state.bs = block_start
         state.be = min(block_start + int(decode["block_length"]), total_length)
         state.step_in_block = 0
         while np.any(state.x[state.bs:state.be] == mask_id):
+            if profile:
+                _sync(device)
+                segment_started = time.perf_counter()
             plan = drafter.prepare(state) if drafter is not None else DraftPlan([], [])
+            if profile:
+                record_segment("prepare")
             layout = build_layout(state, plan, config)
+            if profile:
+                record_segment("layout")
             use_cache = layout.cache_rows is not None
             output = model_forward(
                 model,
@@ -117,6 +140,8 @@ def generate(
                 state.kv = KVCache.from_present(
                     output.present, layout.cache_rows, layout.cache_positions
                 )
+            if profile:
+                record_segment("forward")
 
             logits = output.logits.float()
             logits[:, logits_mask_id] = -torch.inf
@@ -133,12 +158,10 @@ def generate(
             best_log_probs, best_tokens = log_probs.max(dim=-1)
             best_positions = top_tokens.eq(best_tokens.unsqueeze(1)).to(torch.int64).argmax(dim=1)
             row_indices = torch.arange(top_tokens.shape[0], device=device)
-            displaced_tokens = top_tokens[:, 0].clone()
-            displaced_log_probs = top_log_probs[:, 0].clone()
+            top_tokens[row_indices, best_positions] = top_tokens[:, 0].clone()
+            top_log_probs[row_indices, best_positions] = top_log_probs[:, 0].clone()
             top_log_probs[:, 0] = best_log_probs
             top_tokens[:, 0] = best_tokens
-            top_tokens[row_indices, best_positions] = displaced_tokens
-            top_log_probs[row_indices, best_positions] = displaced_log_probs
             top_probabilities = top_log_probs.exp()
             # Token ids fit exactly in float32 for this vocabulary; packing keeps one CPU transfer.
             packed = torch.cat((top_tokens.float(), top_probabilities), dim=-1).cpu().numpy()
@@ -187,19 +210,26 @@ def generate(
                 int(position): (int(token), "base")
                 for position, token in zip(absolute, token_values)
             }
+            if profile:
+                record_segment("readout")
+            state.stats["base_commits"] += len(commits)
             if drafter is not None:
-                drafter.accept(plan, predictions, commits)
+                added = drafter.accept(plan, predictions, commits, walk_lengths)
+                if profile:
+                    record_segment("accept")
                 drafter.update(state, plan, predictions)
-                state.stats["tree_steps"] += int(bool(plan.trees))
-                state.stats["tree_count"] += len(plan.trees)
-                state.stats["tree_nodes"] += sum(len(tree.nodes) for tree in plan.trees)
-                state.stats["extras"] += sum(len(tree.nodes) * 2 for tree in plan.trees)
-                state.stats["tree_commits"] += sum(
-                    owner != "base" for _, owner in commits.values()
-                )
-                state.stats["base_commits"] += sum(
-                    owner == "base" for _, owner in commits.values()
-                )
+                if profile:
+                    record_segment("update")
+                tree_count = len(plan.trees)
+                node_count = sum(len(tree.nodes) for tree in plan.trees)
+                trees_per_step.append(tree_count)
+                nodes_per_step.append(node_count)
+                extras_per_forward.append(len(layout.extras))
+                state.stats["tree_steps"] += int(bool(tree_count))
+                state.stats["tree_count"] += tree_count
+                state.stats["tree_nodes"] += node_count
+                state.stats["extras"] += len(layout.extras)
+                state.stats["tree_commits"] += len(added)
             if step_hook is not None:
                 step_hook(state, predictions, commits)
             committed_positions = np.asarray(sorted(commits), dtype=np.int64)
@@ -237,6 +267,15 @@ def generate(
         "time_s": elapsed,
         **state.stats,
     }
+    if drafter is not None:
+        metrics.update(
+            trees_per_step=trees_per_step,
+            internal_nodes_per_step=nodes_per_step,
+            extras_per_forward=extras_per_forward,
+            walk_added_histogram=dict(sorted(Counter(walk_lengths).items())),
+        )
+    if profile:
+        metrics["profile_time_s"] = profile_times
     if return_token_ids:
         return output_text, metrics, generated.tolist()
     return output_text, metrics

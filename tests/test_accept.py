@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from dlmsd.spec.accept import accept, walk
+from dlmsd.spec.drafter import TreeDrafter
 from dlmsd.spec.gaps import Gap
 from dlmsd.spec.tables import TopK
 from dlmsd.spec.tree import DraftPlan, make_chain_tree
@@ -21,7 +24,7 @@ def _tree(direction: int = 1, tokens: list[int] | None = None, tid: int = 0):
 
 
 def _predictions(base: dict[int, TopK], q: dict[tuple[int, int], TopK] | None = None):
-    return type("Predictions", (), {"base": base, "q": q or {}})()
+    return SimpleNamespace(base=base, q=q or {})
 
 
 def test_walk_follows_base_commit_then_accepts_tree_query():
@@ -116,3 +119,53 @@ def test_no_touch_blocks_neighbor_tree_commit_and_best_side_ties_right():
         {"tau_spec": 0.9, "gap_policy": "best_side"},
     ) == [1, 2]
     assert tie_commits == {1: (7, 0), 2: (10, 0)}
+
+
+def test_spec_two_gap_example_commits_and_recycles_seven_rows():
+    volunteering, guest, a, the, speaker, speak, as_token, at = range(8)
+    mask = 31
+    x = np.array([volunteering, mask, mask, guest, mask, mask])
+    state = SimpleNamespace(x=x, bs=0, be=6, N=6)
+    drafter = TreeDrafter(
+        32,
+        {"template": [[-1, 0], [-1, 1]], "tau_spec": 0.9, "table_k": 2},
+        mask,
+    )
+    drafter.tables.write_batch([("S", guest, [speaker, speak]), ("Pd", guest, [a, the])])
+    plan = drafter.prepare(state)
+    assert [tree.dir for tree in plan.trees] == [-1, 1]
+    predictions = _predictions(
+        {
+            1: _distribution(as_token, 0.55),
+            2: _distribution(a, 0.62),
+            4: _distribution(speaker, 0.95),
+            5: _distribution(at, 0.40),
+        },
+        {
+            (0, 0): _distribution(as_token, 0.55),
+            (0, 1): _distribution(as_token, 0.55),
+            (1, 0): _distribution(at, 0.96),
+            (1, 1): _distribution(at, 0.40),
+        },
+    )
+    commits = {4: (speaker, "base")}
+    walk_lengths = []
+    drafter.accept(plan, predictions, commits, walk_lengths)
+    assert walk_lengths == [0, 1]
+    assert commits == {4: (speaker, "base"), 5: (at, 1)}
+    drafter.update(state, plan, predictions)
+    expected = {
+        ("S", volunteering): as_token,
+        ("Pd", guest): a,
+        ("S", guest): speaker,
+        ("Pd", a): as_token,
+        ("Pd", the): as_token,
+        ("S", speaker): at,
+        ("S", speak): at,
+    }
+    actual = {
+        (name, int(row)): int(table[row, 0])
+        for name, table in [("S", drafter.tables.S), ("Pd", drafter.tables.Pd)]
+        for row in np.flatnonzero(table[:, 0] >= 0)
+    }
+    assert actual == expected

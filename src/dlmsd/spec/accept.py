@@ -62,6 +62,7 @@ def accept(
     predictions: Any,
     commits: dict[int, tuple[int, int | str]],
     config: dict[str, Any],
+    walk_lengths: list[int] | None = None,
 ) -> list[int]:
     added: list[int] = []
     policy = config.get("gap_policy", "no_touch")
@@ -69,7 +70,10 @@ def accept(
         trees = [tree for tree in plan.trees if tree.gap is gap]
         if policy == "no_touch":
             for tree in trees:
-                added.extend(walk(tree, predictions, commits, config))
+                positions = walk(tree, predictions, commits, config)
+                added.extend(positions)
+                if walk_lengths is not None:
+                    walk_lengths.append(len(positions))
         elif policy == "best_side":
             trials = []
             for tree in trees:
@@ -78,7 +82,10 @@ def accept(
                 trials.append((len(trial_added), tree.dir == 1, tree))
             if trials:
                 best = max(trials, key=lambda item: (item[0], item[1]))[2]
-                added.extend(walk(best, predictions, commits, config))
+                positions = walk(best, predictions, commits, config)
+                added.extend(positions)
+                if walk_lengths is not None:
+                    walk_lengths.append(len(positions))
         else:
             raise ValueError(f"Unknown gap policy {policy!r}")
     return added

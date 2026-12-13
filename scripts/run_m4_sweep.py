@@ -93,6 +93,14 @@ def _has_matching_result(run_dir: Path, config: dict[str, Any]) -> bool:
     return saved_config == config
 
 
+def _check_output_directory(run_dir: Path) -> None:
+    if (run_dir / "summary.json").exists():
+        raise ValueError(
+            f"{run_dir} has a completed result with a different or missing config. "
+            "Choose a new --tag-prefix for this sweep."
+        )
+
+
 def _pareto(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
     frontier = []
     for point in points:
@@ -106,7 +114,7 @@ def _pareto(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return sorted(set(frontier))
 
 
-def _write_plots(root: Path, rows: list[dict[str, Any]]) -> list[str]:
+def _write_plots(root: Path, rows: list[dict[str, Any]], output_name: str) -> list[str]:
     import matplotlib.pyplot as plt
 
     report_dir = root / "reports"
@@ -114,8 +122,8 @@ def _write_plots(root: Path, rows: list[dict[str, Any]]) -> list[str]:
     plot_paths = []
     date = datetime.now().strftime("%Y%m%d")
     for metric, ylabel, filename in (
-        ("tpf", "Tokens committed per forward (TPF)", f"{date}_M4_accuracy_tpf.png"),
-        ("tok_per_s", "Effective tokens per second", f"{date}_M4_accuracy_speed.png"),
+        ("tpf", "Tokens committed per forward (TPF)", f"{date}_{output_name}_accuracy_tpf.png"),
+        ("tok_per_s", "Effective tokens per second", f"{date}_{output_name}_accuracy_speed.png"),
     ):
         figure, axis = plt.subplots(figsize=(10, 6), constrained_layout=True)
         for group in ("Fast-dLLM", "Ours"):
@@ -150,6 +158,7 @@ def _select_config(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ours = [row for row in rows if row["method"] == "Ours"]
     fastdllm = [row for row in rows if row["method"] == "Fast-dLLM"]
     baseline_accuracy = max(row["accuracy"] for row in fastdllm)
+    # TODO(spec): §12.1 leaves the selection objective and accuracy tolerance open.
     eligible = [row for row in ours if row["accuracy"] >= baseline_accuracy - 0.02]
     if not eligible:
         eligible = ours
@@ -178,6 +187,7 @@ def main() -> None:
         if _has_matching_result(run_dir, config):
             print(f"[{index}/{len(sweep)}] Reusing {run_dir}", flush=True)
         else:
+            _check_output_directory(run_dir)
             if bundle is None:
                 print(f"Loading model on {args.device}", flush=True)
                 bundle = _load_model(config)
@@ -211,9 +221,11 @@ def main() -> None:
         "runs": rows,
         "selected": selected,
     }
-    plot_paths = _write_plots(root, rows)
+    output_name = "m4" if args.tag_prefix == "m4_dev" else args.tag_prefix
+    plot_name = "M4" if args.tag_prefix == "m4_dev" else args.tag_prefix
+    plot_paths = _write_plots(root, rows, plot_name)
     payload["plots"] = plot_paths
-    artifact_path = root / "outputs" / f"{args.tag_prefix}_sweep.json"
+    artifact_path = root / "outputs" / f"{output_name}_sweep.json"
     artifact_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"Selected {selected['tag']}", flush=True)
 
@@ -224,7 +236,7 @@ def main() -> None:
         *dev_runs,
     ]
     result = subprocess.run(summary_command, cwd=root, check=True, capture_output=True, text=True)
-    (root / "outputs" / f"{args.tag_prefix}_sweep_table.md").write_text(
+    (root / "outputs" / f"{output_name}_sweep_table.md").write_text(
         result.stdout, encoding="utf-8"
     )
 
@@ -237,7 +249,7 @@ def main() -> None:
             ("gsm8k", "test", None),
             ("humaneval", "test", None),
         ):
-            final_tag = f"{args.tag_prefix}_selected_{dataset}"
+            final_tag = f"{output_name}_selected_{dataset}"
             final_config = dict(selected_config)
             final_config["eval"] = dict(
                 selected_config["eval"],
@@ -247,9 +259,10 @@ def main() -> None:
                 tag=final_tag,
             )
             final_dir = _run_dir(root, final_config, method)
-            if (final_dir / "summary.json").is_file():
+            if _has_matching_result(final_dir, final_config):
                 print(f"Reusing {final_dir}", flush=True)
                 continue
+            _check_output_directory(final_dir)
             if bundle is None:
                 bundle = _load_model(final_config)
             print(f"Running selected configuration on {dataset}", flush=True)

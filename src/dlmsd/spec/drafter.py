@@ -33,8 +33,14 @@ class TreeDrafter:
         gaps = find_gaps(state.x, state.bs, state.be, self.mask_id)
         return prepare_trees(state.x, gaps, self.tables, self.prev, self.config)
 
-    def accept(self, plan: DraftPlan, predictions: Any, commits: dict) -> list[int]:
-        return accept(plan, predictions, commits, self.config)
+    def accept(
+        self,
+        plan: DraftPlan,
+        predictions: Any,
+        commits: dict,
+        walk_lengths: list[int] | None = None,
+    ) -> list[int]:
+        return accept(plan, predictions, commits, self.config, walk_lengths)
 
     def update(self, state: Any, plan: DraftPlan, predictions: Any) -> None:
         writes: list[tuple[str, int, np.ndarray]] = []
