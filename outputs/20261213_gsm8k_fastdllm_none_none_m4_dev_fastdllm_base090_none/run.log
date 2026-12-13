@@ -1,0 +1,23 @@
+2026-12-13 07:20:58,743 INFO Warmup complete for 3 samples
+2026-12-13 07:21:28,180 INFO Completed 10/200 samples
+2026-12-13 07:22:00,009 INFO Completed 20/200 samples
+2026-12-13 07:22:25,988 INFO Completed 30/200 samples
+2026-12-13 07:22:52,779 INFO Completed 40/200 samples
+2026-12-13 07:23:17,475 INFO Completed 50/200 samples
+2026-12-13 07:23:43,501 INFO Completed 60/200 samples
+2026-12-13 07:24:14,621 INFO Completed 70/200 samples
+2026-12-13 07:24:39,360 INFO Completed 80/200 samples
+2026-12-13 07:25:06,188 INFO Completed 90/200 samples
+2026-12-13 07:25:40,800 INFO Completed 100/200 samples
+2026-12-13 07:26:06,166 INFO Completed 110/200 samples
+2026-12-13 07:26:34,749 INFO Completed 120/200 samples
+2026-12-13 07:27:03,971 INFO Completed 130/200 samples
+2026-12-13 07:27:29,156 INFO Completed 140/200 samples
+2026-12-13 07:27:57,576 INFO Completed 150/200 samples
+2026-12-13 07:28:24,277 INFO Completed 160/200 samples
+2026-12-13 07:28:54,628 INFO Completed 170/200 samples
+2026-12-13 07:29:20,892 INFO Completed 180/200 samples
+2026-12-13 07:29:46,406 INFO Completed 190/200 samples
+2026-12-13 07:30:15,107 INFO Completed 200/200 samples
+2026-12-13 07:30:15,140 WARNING Using the latest cached version of the dataset since openai/gsm8k couldn't be found on the Hugging Face Hub (offline mode is enabled).
+2026-12-13 07:30:15,143 WARNING Found the latest cached dataset configuration 'main' at .local-eval/hf-cache/datasets/openai___gsm8k/main/0.0.0/740312add88f781978c0658806c59bc2815b9866 (last modified on Fri Dec 11 16:29:19 2026).

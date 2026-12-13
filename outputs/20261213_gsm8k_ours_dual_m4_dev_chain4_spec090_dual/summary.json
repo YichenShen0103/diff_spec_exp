@@ -1,0 +1,17 @@
+{
+  "dataset": "gsm8k",
+  "method": "ours",
+  "n": 200,
+  "accuracy": 0.78,
+  "mean_nfe": 73.615,
+  "tpf": 3.4297357875432994,
+  "tpf_eff": 3.354207702234599,
+  "mean_time_s": 2.5970488782366736,
+  "tok_per_s": 95.07714778462392,
+  "tree_commit_fraction": 0.035626584283903674,
+  "mean_extras_per_forward": 9.240100522991238,
+  "mean_tree_steps": 66.975,
+  "mean_trees_per_sample": 107.705,
+  "mean_tree_nodes_per_sample": 340.105,
+  "cache": "dual"
+}

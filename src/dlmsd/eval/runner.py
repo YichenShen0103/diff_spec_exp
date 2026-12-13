@@ -14,6 +14,7 @@ from transformers import AutoTokenizer
 from dlmsd.models.llada.configuration_llada import LLaDAConfig
 from dlmsd.models.llada.modeling_llada import LLaDAModelLM
 from dlmsd.decoding.engine import generate
+from dlmsd.spec.drafter import TreeDrafter
 from dlmsd.eval.code_exec import humaneval_correct
 from dlmsd.eval.datasets import load_examples, make_user_message
 from dlmsd.eval.gsm8k import extract_answer, is_correct
@@ -85,6 +86,15 @@ def _load_model(config: dict[str, Any]) -> tuple[Any, Any, set[int], int]:
     return model, tokenizer, special_ids, eos_id
 
 
+def _make_drafter(model: Any, config: dict[str, Any]) -> TreeDrafter | None:
+    drafter_config = config.get("drafter", {})
+    if not drafter_config.get("enabled", False):
+        return None
+    return TreeDrafter(
+        int(model.config.vocab_size), drafter_config, int(config["model"]["mask_id"])
+    )
+
+
 def _score(dataset: str, example: dict[str, Any], output_text: str) -> bool:
     if dataset == "gsm8k":
         return is_correct(extract_answer(output_text), example["gold"])
@@ -93,7 +103,12 @@ def _score(dataset: str, example: dict[str, Any], output_text: str) -> bool:
     return False
 
 
-def run_evaluation(config: dict[str, Any], root: Path, method_path: str | None) -> Path:
+def run_evaluation(
+    config: dict[str, Any],
+    root: Path,
+    method_path: str | None,
+    model_bundle: tuple[Any, Any, set[int], int] | None = None,
+) -> Path:
     seed_everything(int(config["eval"]["seed"]))
     dataset_name = config["eval"]["dataset"]
     examples = load_examples(dataset_name, config["eval"]["split"], config["eval"]["limit"])
@@ -116,20 +131,36 @@ def run_evaluation(config: dict[str, Any], root: Path, method_path: str | None) 
         force=True,
     )
 
-    model, tokenizer, special_ids, eos_id = _load_model(config)
+    model, tokenizer, special_ids, eos_id = model_bundle or _load_model(config)
+    warmup_drafter = _make_drafter(model, config)
     warmup_count = min(int(config["eval"]["warmup"]), len(examples))
     for example in examples[:warmup_count]:
         prompt_ids = _prompt_ids(tokenizer, example, dataset_name)
-        generate(model, prompt_ids, config, tokenizer, special_ids, eos_id)
+        generate(
+            model,
+            prompt_ids,
+            config,
+            tokenizer,
+            special_ids,
+            eos_id,
+            drafter=warmup_drafter,
+        )
     LOGGER.info("Warmup complete for %d samples", warmup_count)
 
+    drafter = _make_drafter(model, config)
     samples: list[dict[str, Any]] = []
     sample_path = run_dir / "samples.jsonl"
     with sample_path.open("w", encoding="utf-8") as output_file:
         for index, example in enumerate(examples):
             prompt_ids = _prompt_ids(tokenizer, example, dataset_name)
             output_text, decode_metrics = generate(
-                model, prompt_ids, config, tokenizer, special_ids, eos_id
+                model,
+                prompt_ids,
+                config,
+                tokenizer,
+                special_ids,
+                eos_id,
+                drafter=drafter,
             )
             sample = {
                 "id": example["id"],

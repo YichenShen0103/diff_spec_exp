@@ -11,8 +11,24 @@ decode:
   temperature: 0.0
   base_rule: threshold
   tau_base: 0.9
-  cache: none
+  cache: dual
   early_stop: true
+drafter:
+  enabled: false
+  layout: ours
+  template: t16
+  tau_spec: 0.9
+  depth1_rule: tau_spec
+  gap_policy: no_touch
+  use_left_tree: true
+  max_extra_tokens: 96
+  max_trees: 8
+  table_k: 8
+  marg_k: 8
+  cand_source: mix
+  w_table: 1.0
+  w_marg: 1.0
+  reset_tables_per_sample: false
 eval:
   dataset: gsm8k
   split: test

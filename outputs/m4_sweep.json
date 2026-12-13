@@ -1,0 +1,1391 @@
+{
+  "dataset": "gsm8k dev first 200",
+  "selection_rule": "Among Ours runs within 2 percentage points of the best Fast-dLLM dev accuracy, choose the highest tok/s, then accuracy, then TPF. If none qualify, choose among all Ours runs.",
+  "runs": [
+    {
+      "tag": "m4_dev_chain4_spec060_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.6,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_chain4_spec060_none",
+      "accuracy": 0.79,
+      "tpf": 4.378595084538958,
+      "tok_per_s": 23.214679829860497
+    },
+    {
+      "tag": "m4_dev_chain4_spec060_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.6,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_chain4_spec060_dual",
+      "accuracy": 0.78,
+      "tpf": 4.19776926918595,
+      "tok_per_s": 36.31381050240718
+    },
+    {
+      "tag": "m4_dev_chain4_spec070_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.7,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_chain4_spec070_none",
+      "accuracy": 0.785,
+      "tpf": 4.234069347661825,
+      "tok_per_s": 29.701329110384222
+    },
+    {
+      "tag": "m4_dev_chain4_spec070_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.7,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_chain4_spec070_dual",
+      "accuracy": 0.755,
+      "tpf": 3.9481168932645727,
+      "tok_per_s": 77.98812409698792
+    },
+    {
+      "tag": "m4_dev_chain4_spec080_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.8,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_chain4_spec080_none",
+      "accuracy": 0.795,
+      "tpf": 3.982300884955752,
+      "tok_per_s": 37.69043684197987
+    },
+    {
+      "tag": "m4_dev_chain4_spec080_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.8,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_chain4_spec080_dual",
+      "accuracy": 0.78,
+      "tpf": 3.6912280701754385,
+      "tok_per_s": 101.32528275608249
+    },
+    {
+      "tag": "m4_dev_chain4_spec090_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_chain4_spec090_none",
+      "accuracy": 0.805,
+      "tpf": 3.734082673962878,
+      "tok_per_s": 52.952345733373434
+    },
+    {
+      "tag": "m4_dev_chain4_spec090_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_chain4_spec090_dual",
+      "accuracy": 0.78,
+      "tpf": 3.4297357875432994,
+      "tok_per_s": 95.07714778462392
+    },
+    {
+      "tag": "m4_dev_small8_spec060_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.6,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_small8_spec060_none",
+      "accuracy": 0.82,
+      "tpf": 4.840465429368209,
+      "tok_per_s": 66.63921369954267
+    },
+    {
+      "tag": "m4_dev_small8_spec060_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.6,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_small8_spec060_dual",
+      "accuracy": 0.745,
+      "tpf": 4.5901044030867,
+      "tok_per_s": 118.94965824079003
+    },
+    {
+      "tag": "m4_dev_small8_spec070_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.7,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_small8_spec070_none",
+      "accuracy": 0.785,
+      "tpf": 4.475106685633001,
+      "tok_per_s": 61.561781522697636
+    },
+    {
+      "tag": "m4_dev_small8_spec070_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.7,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_small8_spec070_dual",
+      "accuracy": 0.745,
+      "tpf": 4.247311827956989,
+      "tok_per_s": 111.33262171346308
+    },
+    {
+      "tag": "m4_dev_small8_spec080_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.8,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_small8_spec080_none",
+      "accuracy": 0.805,
+      "tpf": 4.164836072342886,
+      "tok_per_s": 57.19232527833291
+    },
+    {
+      "tag": "m4_dev_small8_spec080_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.8,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_small8_spec080_dual",
+      "accuracy": 0.76,
+      "tpf": 3.868455346876198,
+      "tok_per_s": 102.53126556796708
+    },
+    {
+      "tag": "m4_dev_small8_spec090_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_small8_spec090_none",
+      "accuracy": 0.805,
+      "tpf": 3.799548532731377,
+      "tok_per_s": 52.01801999040318
+    },
+    {
+      "tag": "m4_dev_small8_spec090_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_small8_spec090_dual",
+      "accuracy": 0.785,
+      "tpf": 3.5267314277727304,
+      "tok_per_s": 86.88247032179906
+    },
+    {
+      "tag": "m4_dev_t16_spec060_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.6,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_t16_spec060_none",
+      "accuracy": 0.795,
+      "tpf": 5.055332798716921,
+      "tok_per_s": 66.44824148948588
+    },
+    {
+      "tag": "m4_dev_t16_spec060_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.6,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_t16_spec060_dual",
+      "accuracy": 0.755,
+      "tpf": 4.704829386537385,
+      "tok_per_s": 112.69790966221863
+    },
+    {
+      "tag": "m4_dev_t16_spec070_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.7,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_t16_spec070_none",
+      "accuracy": 0.805,
+      "tpf": 4.638704930095659,
+      "tok_per_s": 61.42681050112665
+    },
+    {
+      "tag": "m4_dev_t16_spec070_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.7,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_t16_spec070_dual",
+      "accuracy": 0.765,
+      "tpf": 4.380820013898541,
+      "tok_per_s": 105.15156220312068
+    },
+    {
+      "tag": "m4_dev_t16_spec080_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.8,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_t16_spec080_none",
+      "accuracy": 0.82,
+      "tpf": 4.270100821824959,
+      "tok_per_s": 55.70577340309591
+    },
+    {
+      "tag": "m4_dev_t16_spec080_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.8,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_t16_spec080_dual",
+      "accuracy": 0.805,
+      "tpf": 4.006996342820798,
+      "tok_per_s": 97.12458516420607
+    },
+    {
+      "tag": "m4_dev_t16_spec090_none",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_ours_none_m4_dev_t16_spec090_none",
+      "accuracy": 0.81,
+      "tpf": 3.8312594840667678,
+      "tok_per_s": 50.16580907299326
+    },
+    {
+      "tag": "m4_dev_t16_spec090_dual",
+      "method": "Ours",
+      "template": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ],
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_t16_spec090_dual",
+      "accuracy": 0.795,
+      "tpf": 3.6002284408909193,
+      "tok_per_s": 88.20190630627572
+    },
+    {
+      "tag": "m4_dev_fastdllm_base070_none",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.7,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_none_none_m4_dev_fastdllm_base070_none",
+      "accuracy": 0.775,
+      "tpf": 5.791003460207612,
+      "tok_per_s": 145.73766098333448
+    },
+    {
+      "tag": "m4_dev_fastdllm_base070_dual",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.7,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_dual_dual_m4_dev_fastdllm_base070_dual",
+      "accuracy": 0.765,
+      "tpf": 5.382409586989087,
+      "tok_per_s": 194.36861648724587
+    },
+    {
+      "tag": "m4_dev_fastdllm_base080_none",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.8,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_none_none_m4_dev_fastdllm_base080_none",
+      "accuracy": 0.79,
+      "tpf": 4.59228172611988,
+      "tok_per_s": 115.29726094493222
+    },
+    {
+      "tag": "m4_dev_fastdllm_base080_dual",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.8,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_dual_dual_m4_dev_fastdllm_base080_dual",
+      "accuracy": 0.805,
+      "tpf": 4.306536951698242,
+      "tok_per_s": 157.25469717760507
+    },
+    {
+      "tag": "m4_dev_fastdllm_base090_none",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_none_none_m4_dev_fastdllm_base090_none",
+      "accuracy": 0.795,
+      "tpf": 3.5393360937609657,
+      "tok_per_s": 89.1269154755237
+    },
+    {
+      "tag": "m4_dev_fastdllm_base090_dual",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.9,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_dual_dual_m4_dev_fastdllm_base090_dual",
+      "accuracy": 0.79,
+      "tpf": 3.325196278947021,
+      "tok_per_s": 123.89660741452012
+    },
+    {
+      "tag": "m4_dev_fastdllm_base095_none",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.95,
+      "cache": "none",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_none_none_m4_dev_fastdllm_base095_none",
+      "accuracy": 0.8,
+      "tpf": 2.9565625733740313,
+      "tok_per_s": 74.38239473774742
+    },
+    {
+      "tag": "m4_dev_fastdllm_base095_dual",
+      "method": "Fast-dLLM",
+      "template": null,
+      "tau_spec": 0.9,
+      "tau_base": 0.95,
+      "cache": "dual",
+      "run_dir": "outputs/20261213_gsm8k_fastdllm_dual_dual_m4_dev_fastdllm_base095_dual",
+      "accuracy": 0.79,
+      "tpf": 2.765887388870596,
+      "tok_per_s": 104.51359918828986
+    }
+  ],
+  "selected": {
+    "tag": "m4_dev_t16_spec080_dual",
+    "method": "Ours",
+    "template": [
+      [
+        -1,
+        0
+      ],
+      [
+        -1,
+        1
+      ],
+      [
+        -1,
+        2
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        3,
+        0
+      ],
+      [
+        3,
+        1
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        5,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        6,
+        0
+      ],
+      [
+        6,
+        1
+      ],
+      [
+        7,
+        0
+      ],
+      [
+        11,
+        0
+      ],
+      [
+        14,
+        0
+      ]
+    ],
+    "tau_spec": 0.8,
+    "tau_base": 0.9,
+    "cache": "dual",
+    "run_dir": "outputs/20261213_gsm8k_ours_dual_m4_dev_t16_spec080_dual",
+    "accuracy": 0.805,
+    "tpf": 4.006996342820798,
+    "tok_per_s": 97.12458516420607
+  },
+  "plots": [
+    "reports/20261213_M4_accuracy_tpf.png",
+    "reports/20261213_M4_accuracy_speed.png"
+  ]
+}

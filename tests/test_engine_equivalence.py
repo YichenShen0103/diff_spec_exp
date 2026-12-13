@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -105,6 +106,106 @@ def test_small_llada_engine_outputs_match_across_cache_modes():
 
     assert outputs["none"][0] == outputs["prefix"][0] == outputs["dual"][0]
     assert all(outputs[cache][1]["n_committed"] == 8 for cache in outputs)
+
+
+@pytest.mark.parametrize("cache", ["none", "prefix", "dual"])
+def test_tree_decoder_with_rejections_matches_base_decoder(cache):
+    config = ModelConfig(
+        d_model=16,
+        n_heads=2,
+        n_kv_heads=2,
+        n_layers=1,
+        mlp_hidden_size=32,
+        vocab_size=32,
+        embedding_size=32,
+        activation_type=ActivationType.silu,
+        block_type="llama",
+        rope=True,
+        max_sequence_length=128,
+        attention_dropout=0.0,
+        residual_dropout=0.0,
+        init_device="cpu",
+    )
+    torch.manual_seed(41)
+    model = LLaDAModel(config).eval()
+    base_config = _config(cache)
+    base_config["model"]["mask_id"] = 31
+    base_config["decode"].update(gen_length=64, block_length=32)
+    tree_config = {
+        **base_config,
+        "drafter": {
+            "enabled": True,
+            "layout": "ours",
+            "template": [[-1, 0], [0, 0], [1, 0], [2, 0]],
+            "tau_spec": 1.01,
+            "depth1_rule": "tau_spec",
+            "gap_policy": "no_touch",
+            "use_left_tree": True,
+            "max_extra_tokens": 8,
+            "max_trees": 2,
+            "table_k": 4,
+            "marg_k": 4,
+            "cand_source": "mix",
+            "w_table": 1.0,
+            "w_marg": 1.0,
+            "reset_tables_per_sample": False,
+        },
+    }
+
+    for prompt in ([1, 3], [1, 4, 5], [2, 6]):
+        baseline = generate(model, list(prompt), base_config, Tokenizer(), set(), 6)
+        drafted = generate(model, list(prompt), tree_config, Tokenizer(), set(), 6)
+
+        assert drafted[0] == baseline[0]
+        assert drafted[1]["n_committed"] == baseline[1]["n_committed"] == 64
+        assert drafted[1]["tree_steps"] > 0
+        assert drafted[1]["tree_commits"] == 0
+
+
+def test_tree_commits_are_applied_once_to_decode_state():
+    config = ModelConfig(
+        d_model=16,
+        n_heads=2,
+        n_kv_heads=2,
+        n_layers=1,
+        mlp_hidden_size=32,
+        vocab_size=32,
+        embedding_size=32,
+        activation_type=ActivationType.silu,
+        block_type="llama",
+        rope=True,
+        max_sequence_length=32,
+        attention_dropout=0.0,
+        residual_dropout=0.0,
+        init_device="cpu",
+    )
+    torch.manual_seed(47)
+    model = LLaDAModel(config).eval()
+    tree_config = _config("none")
+    tree_config["model"]["mask_id"] = 31
+    tree_config["drafter"] = {
+        "enabled": True,
+        "layout": "ours",
+        "template": [[-1, 0], [0, 0], [1, 0], [2, 0]],
+        "tau_spec": 0.0,
+        "depth1_rule": "tau_spec",
+        "gap_policy": "no_touch",
+        "use_left_tree": False,
+        "max_extra_tokens": 8,
+        "max_trees": 2,
+        "table_k": 4,
+        "marg_k": 4,
+        "cand_source": "mix",
+        "w_table": 1.0,
+        "w_marg": 1.0,
+        "reset_tables_per_sample": False,
+    }
+
+    _, metrics = generate(model, [1, 3], tree_config, Tokenizer(), set(), 6)
+
+    assert metrics["tree_commits"] > 0
+    assert metrics["n_committed"] == 8
+    assert metrics["base_commits"] + metrics["tree_commits"] == 8
 
 
 def test_vanilla_engine_matches_original_low_confidence_generation():

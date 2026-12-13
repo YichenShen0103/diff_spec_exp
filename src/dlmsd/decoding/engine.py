@@ -9,7 +9,9 @@ import torch
 import torch.nn.functional as F
 
 from dlmsd.adapter import KVCache, model_forward
+from dlmsd.spec.drafter import TreeDrafter
 from dlmsd.spec.tables import TopK
+from dlmsd.spec.tree import DraftPlan
 
 
 @dataclass
@@ -30,6 +32,7 @@ class DecodeState:
 @dataclass
 class StepPredictions:
     base: dict[int, TopK]
+    q: dict[tuple[int, int], TopK] = field(default_factory=dict)
 
 
 def _sync(device: torch.device) -> None:
@@ -51,7 +54,10 @@ def generate(
     | None = None,
     prediction_k: int = 1,
     return_token_ids: bool = False,
+    drafter: TreeDrafter | None = None,
 ) -> tuple[str, dict[str, Any]] | tuple[str, dict[str, Any], list[int]]:
+    from dlmsd.spec.layout import build_layout
+
     decode = config["decode"]
     model_config = config["model"]
     if decode["cache"] not in {"none", "prefix", "dual"}:
@@ -64,6 +70,24 @@ def generate(
     values[:prompt_len] = np.asarray(prompt_ids, dtype=np.int64)
     x_gpu = torch.as_tensor(values, dtype=torch.long, device=device).unsqueeze(0)
     state = DecodeState(values, x_gpu, prompt_len, total_length)
+    if drafter is None and config.get("drafter", {}).get("enabled", False):
+        drafter = TreeDrafter(
+            int(getattr(model.config, "vocab_size")),
+            config["drafter"],
+            mask_id,
+        )
+    if drafter is not None:
+        drafter.reset_sample()
+    state.stats.update(
+        {
+            "tree_steps": 0,
+            "tree_count": 0,
+            "tree_nodes": 0,
+            "extras": 0,
+            "tree_commits": 0,
+            "base_commits": 0,
+        }
+    )
     logits_mask_id = mask_id
     generated_device = device
 
@@ -74,68 +98,71 @@ def generate(
         state.be = min(block_start + int(decode["block_length"]), total_length)
         state.step_in_block = 0
         while np.any(state.x[state.bs:state.be] == mask_id):
-            first = decode["cache"] == "none" or state.step_in_block == 0
-            if first:
-                fed = list(range(state.N))
-            elif decode["cache"] == "prefix":
-                fed = list(range(state.bs, state.N))
-            else:
-                fed = list(range(state.bs, state.be))
-            past_kv = None if first else state.kv
-            if not first and past_kv is None:
-                raise RuntimeError("Cache state is missing after the first block forward")
-
-            fed_gpu = torch.as_tensor(fed, dtype=torch.long, device=device)
-            input_ids = state.x_gpu.index_select(1, fed_gpu)
-            position_ids = fed_gpu.unsqueeze(0)
-            unresolved_np = np.flatnonzero(state.x[state.bs:state.be] == mask_id) + state.bs
-            fed_row = {position: row for row, position in enumerate(fed)}
-            logits_rows = torch.as_tensor(
-                [fed_row[int(position)] for position in unresolved_np], dtype=torch.long, device=device
-            )
-            use_cache = first and decode["cache"] != "none"
+            plan = drafter.prepare(state) if drafter is not None else DraftPlan([], [])
+            layout = build_layout(state, plan, config)
+            use_cache = layout.cache_rows is not None
             output = model_forward(
                 model,
-                input_ids,
-                position_ids,
-                attn_mask=None,
-                past_kv=past_kv,
+                layout.input_ids,
+                layout.position_ids,
+                attn_mask=layout.attn_mask,
+                past_kv=layout.past_kv,
                 use_cache=use_cache,
-                logits_rows=logits_rows,
+                logits_rows=layout.logits_rows,
             )
             state.nfe += 1
             if use_cache:
                 if output.present is None:
                     raise RuntimeError("use_cache=True did not return present key/value rows")
-                if decode["cache"] == "prefix":
-                    cache_rows = [row for row, pos in enumerate(fed) if pos < state.bs]
-                else:
-                    cache_rows = [
-                        row for row, pos in enumerate(fed) if pos < state.bs or pos >= state.be
-                    ]
-                cache_positions = [fed[row] for row in cache_rows]
-                state.kv = KVCache.from_present(output.present, cache_rows, cache_positions)
+                state.kv = KVCache.from_present(
+                    output.present, layout.cache_rows, layout.cache_positions
+                )
 
             logits = output.logits.float()
             logits[:, logits_mask_id] = -torch.inf
             log_probs = F.log_softmax(logits, dim=-1)
-            top_k = min(max(1, int(prediction_k)), log_probs.shape[-1])
+            requested_k = int(prediction_k)
+            if drafter is not None:
+                requested_k = max(
+                    requested_k,
+                    int(drafter.config.get("table_k", 1)),
+                    int(drafter.config.get("marg_k", 1)),
+                )
+            top_k = min(max(1, requested_k), log_probs.shape[-1])
             top_log_probs, top_tokens = log_probs.topk(k=top_k, dim=-1)
             best_log_probs, best_tokens = log_probs.max(dim=-1)
+            best_positions = top_tokens.eq(best_tokens.unsqueeze(1)).to(torch.int64).argmax(dim=1)
+            row_indices = torch.arange(top_tokens.shape[0], device=device)
+            displaced_tokens = top_tokens[:, 0].clone()
+            displaced_log_probs = top_log_probs[:, 0].clone()
             top_log_probs[:, 0] = best_log_probs
             top_tokens[:, 0] = best_tokens
+            top_tokens[row_indices, best_positions] = displaced_tokens
+            top_log_probs[row_indices, best_positions] = displaced_log_probs
             top_probabilities = top_log_probs.exp()
             # Token ids fit exactly in float32 for this vocabulary; packing keeps one CPU transfer.
             packed = torch.cat((top_tokens.float(), top_probabilities), dim=-1).cpu().numpy()
             token_matrix = packed[:, :top_k].astype(np.int64)
             probability_matrix = packed[:, top_k:].astype(np.float32, copy=False)
-            predictions = StepPredictions(
-                {
-                    int(position): TopK(token_matrix[row], probability_matrix[row])
-                    for row, position in enumerate(unresolved_np)
-                }
+            predictions = StepPredictions({})
+            for position, row in layout.base_rows.items():
+                if state.bs <= position < state.be and state.x[position] == mask_id:
+                    index = layout.logits_index[row]
+                    predictions.base[position] = TopK(
+                        token_matrix[index], probability_matrix[index]
+                    )
+            if layout.layout == "ours":
+                for key, row in layout.q_rows.items():
+                    index = layout.logits_index[row]
+                    predictions.q[key] = TopK(
+                        token_matrix[index], probability_matrix[index]
+                    )
+
+            unresolved = np.asarray(sorted(predictions.base), dtype=np.int64)
+            confidence = np.asarray(
+                [predictions.base[int(position)].p[0] for position in unresolved],
+                dtype=np.float32,
             )
-            confidence = probability_matrix[:, 0]
             if decode["base_rule"] == "vanilla_top1":
                 selected_cpu = np.asarray([int(np.argmax(confidence))], dtype=np.int64)
             elif decode["base_rule"] == "threshold":
@@ -151,19 +178,46 @@ def generate(
             else:
                 raise ValueError(f"Unknown base decoding rule {decode['base_rule']!r}")
 
-            absolute = unresolved_np[selected_cpu]
-            token_values = token_matrix[selected_cpu, 0]
+            absolute = unresolved[selected_cpu]
+            token_values = np.asarray(
+                [predictions.base[int(position)].tok[0] for position in absolute],
+                dtype=np.int64,
+            )
             commits = {
                 int(position): (int(token), "base")
                 for position, token in zip(absolute, token_values)
             }
+            if drafter is not None:
+                drafter.accept(plan, predictions, commits)
+                drafter.update(state, plan, predictions)
+                state.stats["tree_steps"] += int(bool(plan.trees))
+                state.stats["tree_count"] += len(plan.trees)
+                state.stats["tree_nodes"] += sum(len(tree.nodes) for tree in plan.trees)
+                state.stats["extras"] += sum(len(tree.nodes) * 2 for tree in plan.trees)
+                state.stats["tree_commits"] += sum(
+                    owner != "base" for _, owner in commits.values()
+                )
+                state.stats["base_commits"] += sum(
+                    owner == "base" for _, owner in commits.values()
+                )
             if step_hook is not None:
                 step_hook(state, predictions, commits)
-            state.x[absolute] = token_values
-            absolute_gpu = torch.as_tensor(absolute, device=device, dtype=torch.long)
-            token_gpu = torch.as_tensor(token_values, device=device, dtype=torch.long)
-            state.x_gpu[0].index_copy_(0, absolute_gpu, token_gpu)
-            state.n_committed += len(absolute)
+            committed_positions = np.asarray(sorted(commits), dtype=np.int64)
+            committed_tokens = np.asarray(
+                [commits[int(position)][0] for position in committed_positions],
+                dtype=np.int64,
+            )
+            state.x[committed_positions] = committed_tokens
+            committed_positions_gpu = torch.as_tensor(
+                committed_positions, device=device, dtype=torch.long
+            )
+            committed_tokens_gpu = torch.as_tensor(
+                committed_tokens, device=device, dtype=torch.long
+            )
+            state.x_gpu[0].index_copy_(
+                0, committed_positions_gpu, committed_tokens_gpu
+            )
+            state.n_committed += len(committed_positions)
             state.step_in_block += 1
 
         block_values = state.x[state.bs:state.be]
@@ -181,6 +235,7 @@ def generate(
         "n_committed": state.n_committed,
         "n_eff": int(stop),
         "time_s": elapsed,
+        **state.stats,
     }
     if return_token_ids:
         return output_text, metrics, generated.tolist()

@@ -1,0 +1,17 @@
+{
+  "dataset": "humaneval",
+  "method": "ours",
+  "n": 164,
+  "accuracy": 0.3353658536585366,
+  "mean_nfe": 43.76219512195122,
+  "tpf": 5.020482095583112,
+  "tpf_eff": 4.762714225999721,
+  "mean_time_s": 2.0400445461216403,
+  "tok_per_s": 102.16778337734638,
+  "tree_commit_fraction": 0.08020648312611012,
+  "mean_extras_per_forward": 34.30346941619061,
+  "mean_tree_steps": 39.69512195121951,
+  "mean_trees_per_sample": 59.43292682926829,
+  "mean_tree_nodes_per_sample": 750.5975609756098,
+  "cache": "dual"
+}
