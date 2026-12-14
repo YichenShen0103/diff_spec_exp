@@ -10,7 +10,7 @@ drafter:
   depth1_rule: tau_spec
   gap_policy: no_touch
   use_left_tree: true
-  max_extra_tokens: 96
+  max_extra_tokens: 32
   max_trees: 8
   cand_source: mix
   table_k: 8
@@ -26,7 +26,7 @@ eval:
   dataset: gsm8k
   split: dev
   limit: 200
-  warmup: 3
+  warmup: 10
   warmup_source: gsm8k_train
   warmup_start: 200
   reuse_warmup_tables: true

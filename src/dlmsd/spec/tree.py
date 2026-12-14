@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from dlmsd.spec.candidates import candidates
+from dlmsd.spec.candidates import RankingChanges, candidates
 from dlmsd.spec.gaps import Gap
 from dlmsd.spec.tables import NeighborTables, PrevMarginals
 
@@ -64,6 +64,7 @@ def build_tree(
     tables: NeighborTables,
     prev: PrevMarginals,
     config: dict[str, Any],
+    *, changes: RankingChanges | None = None,
 ) -> tuple[DraftTree, int]:
     anchor_pos = _anchor(gap, direction)
     tree = DraftTree(
@@ -99,7 +100,7 @@ def build_tree(
             continue
         if parent_template not in candidate_cache:
             candidate_cache[parent_template] = candidates(
-                parent_token, pos, direction, tables, prev, config, depth=depth
+                parent_token, pos, direction, tables, prev, config, depth=depth, changes=changes
             )
         choices = candidate_cache[parent_template]
         if rank < 0 or rank >= len(choices):
@@ -129,6 +130,7 @@ def prepare_trees(
     tables: NeighborTables,
     prev: PrevMarginals,
     config: dict[str, Any],
+    *, ranking_changes: dict[int, RankingChanges] | None = None,
 ) -> DraftPlan:
     trees: list[DraftTree] = []
     budget = int(config.get("max_extra_tokens", 96))
@@ -143,7 +145,8 @@ def prepare_trees(
             if len(trees) >= max_trees or budget < 2:
                 return DraftPlan(gaps, trees)
             tree, budget = build_tree(
-                len(trees), gap, direction, x, budget, tables, prev, config
+                len(trees), gap, direction, x, budget, tables, prev, config,
+                changes=ranking_changes[direction] if ranking_changes is not None else None,
             )
             if tree.nodes:
                 if any(node.tok == mask_id for node in tree.nodes):

@@ -12,7 +12,7 @@ def summarize_samples(samples: list[dict[str, Any]], dataset: str, method: str) 
     correct = sum(bool(sample["correct"]) for sample in samples)
     tree_commits = sum(sample.get("tree_commits", 0) for sample in samples)
     extras = sum(sample.get("extras", 0) for sample in samples)
-    return {
+    summary = {
         "dataset": dataset,
         "method": method,
         "n": count,
@@ -40,3 +40,15 @@ def summarize_samples(samples: list[dict[str, Any]], dataset: str, method: str) 
             else 0.0
         ),
     }
+    if samples and all("deep_ranking_changes" in sample for sample in samples):
+        directions = {}
+        for direction in ("right", "left"):
+            counts = [sample["deep_ranking_changes"][direction] for sample in samples]
+            changed = sum(row["changed"] for row in counts)
+            eligible = sum(row["eligible"] for row in counts)
+            directions[direction] = {
+                "changed": changed, "eligible": eligible,
+                "rate": changed / eligible if eligible else None,
+            }
+        summary["deep_ranking_changes"] = directions
+    return summary

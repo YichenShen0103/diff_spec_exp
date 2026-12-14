@@ -77,12 +77,31 @@ def load_gsm8k_train(start: int, count: int) -> list[dict[str, Any]]:
     return [{"id": f"gsm8k-train-{start + i}", "question": row["question"], "answer": row["answer"], "gold": row["answer"].split("####")[-1].strip()} for i, row in enumerate(dataset)]
 
 
+def load_gsm8k_demonstrations(count, start, examples, warm_examples):
+    from datasets import load_dataset
+
+    excluded = examples + warm_examples
+    excluded_text = {" ".join(row["question"].split()) for row in excluded}
+    # Dev IDs refer to the first 200 rows of train.
+    excluded_ids = {row["id"].replace("gsm8k-dev-", "gsm8k-train-") for row in excluded}
+    train = load_dataset("openai/gsm8k", "main", split="train")
+    selected = []
+    for index in range(start, len(train)):
+        row = train[index]
+        source_id = f"gsm8k-train-{index}"
+        question = " ".join(row["question"].split())
+        if source_id in excluded_ids or question in excluded_text:
+            continue
+        selected.append({"id": source_id, "question": row["question"], "answer": row["answer"]})
+        excluded_text.add(question)
+        if len(selected) == count:
+            return selected
+    raise ValueError(f"Insufficient disjoint GSM8K training demonstrations from index {start}: need {count}")
+
+
 def make_user_message(example: dict[str, Any], dataset: str) -> str:
     if dataset == "gsm8k":
-        return (
-            f"{example['question']}\n"
-            "Please reason step by step, and put your final answer within \\boxed{}."
-        )
+        return make_gsm8k_message(example)
     if dataset == "humaneval":
         return (
             "Complete the following Python function. Put the complete function "
@@ -93,3 +112,19 @@ def make_user_message(example: dict[str, Any], dataset: str) -> str:
         first_assert = example["test"].splitlines()[0] if example["test"] else ""
         return f"{example['question']}\n{first_assert}"
     raise ValueError(f"Unsupported dataset {dataset!r}")
+
+
+def make_gsm8k_message(example: dict[str, Any], demonstrations: list[dict[str, Any]] | None = None) -> str:
+    if not demonstrations:
+        return (
+            f"{example['question']}\n"
+            "Please reason step by step, and put your final answer within \\boxed{}."
+        )
+    parts = []
+    for demonstration in demonstrations or []:
+        parts.append(f"Question: {demonstration['question']}\nAnswer: {demonstration['answer']}")
+    parts.append(
+        f"Question: {example['question']}\n"
+        "Let's think step by step. Put your final answer within \\boxed{}.\nAnswer:"
+    )
+    return "\n\n".join(parts)

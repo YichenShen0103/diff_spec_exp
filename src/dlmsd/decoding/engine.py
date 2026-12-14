@@ -268,6 +268,11 @@ def generate(
         **state.stats,
     }
     if drafter is not None:
+        if drafter.ranking_changes:
+            metrics["deep_ranking_changes"] = {
+                name: dict(vars(drafter.ranking_changes[direction]))
+                for name, direction in (("right", 1), ("left", -1))
+            }
         metrics.update(
             trees_per_step=trees_per_step,
             internal_nodes_per_step=nodes_per_step,

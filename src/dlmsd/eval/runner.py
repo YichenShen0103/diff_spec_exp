@@ -19,7 +19,7 @@ from dlmsd.models.llada.modeling_llada import LLaDAModelLM
 from dlmsd.decoding.engine import generate
 from dlmsd.spec.drafter import TreeDrafter
 from dlmsd.eval.code_exec import humaneval_correct
-from dlmsd.eval.datasets import load_examples, load_gsm8k_train, make_user_message
+from dlmsd.eval.datasets import load_examples, load_gsm8k_demonstrations, load_gsm8k_train, make_gsm8k_message, make_user_message
 from dlmsd.eval.gsm8k import extract_answer, is_correct
 from dlmsd.eval.metrics import summarize_samples
 from dlmsd.utils.seed import seed_everything
@@ -62,8 +62,11 @@ def _special_token_ids(tokenizer: Any, config: dict[str, Any]) -> tuple[set[int]
     return {expected_eos, expected_eot}, expected_eos
 
 
-def _prompt_ids(tokenizer: Any, example: dict[str, Any], dataset: str) -> list[int]:
-    user_message = make_user_message(example, dataset)
+def _prompt_ids(tokenizer: Any, example: dict[str, Any], dataset: str,
+                demonstrations: list[dict[str, Any]] | None = None) -> list[int]:
+    user_message = (make_gsm8k_message(example, demonstrations)
+                    if dataset == "gsm8k" and demonstrations is not None
+                    else make_user_message(example, dataset))
     text = tokenizer.apply_chat_template(
         [{"role": "user", "content": user_message}],
         tokenize=False,
@@ -118,6 +121,7 @@ def run_evaluation(
     if not examples:
         raise RuntimeError("The selected dataset split contains no examples")
 
+    evaluation = config["eval"]
     date = datetime.now().strftime("%Y%m%d")
     cache = config["decode"]["cache"]
     method_name = Path(method_path).stem if method_path else config["decode"]["base_rule"]
@@ -134,8 +138,6 @@ def run_evaluation(
         force=True,
     )
 
-    model, tokenizer, special_ids, eos_id = model_bundle or _load_model(config)
-    evaluation = config["eval"]
     warmup_count = int(evaluation["warmup"])
     if evaluation["warmup_source"] == "gsm8k_train":
         warm_examples = load_gsm8k_train(int(evaluation["warmup_start"]), warmup_count)
@@ -152,13 +154,20 @@ def run_evaluation(
                 raise ValueError("GSM8K warmup source indices overlap gsm8k dev train[:200]")
     else:
         warm_examples = examples[:min(warmup_count, len(examples))]
+    demonstrations = []
+    if dataset_name == "gsm8k" and evaluation.get("fewshot", 0):
+        demonstrations = load_gsm8k_demonstrations(
+            evaluation["fewshot"], evaluation["fewshot_start"], examples, warm_examples
+        )
+    model, tokenizer, special_ids, eos_id = model_bundle or _load_model(config)
     warm_cfg = deepcopy(config)
     warm_cfg["drafter"]["reset_tables_per_sample"] = False
     warmup_drafter = _make_drafter(model, warm_cfg)
     warm_nfe = 0
     warm_started = time.perf_counter()
     for example in warm_examples:
-        prompt_ids = _prompt_ids(tokenizer, example, dataset_name)
+        warm_dataset = "gsm8k" if evaluation["warmup_source"] == "gsm8k_train" else dataset_name
+        prompt_ids = _prompt_ids(tokenizer, example, warm_dataset)
         _, warm_metrics = generate(
             model,
             prompt_ids,
@@ -192,11 +201,13 @@ def run_evaluation(
         if evaluation["reuse_warmup_tables"] and warm_summary["sha256"] != warm_digest:
             raise AssertionError("Warmup table inheritance digest mismatch")
         (run_dir / "warmup.json").write_text(json.dumps(warm_summary, indent=2)+"\n", encoding="utf-8")
+    if demonstrations:
+        (run_dir / "fewshot.json").write_text(json.dumps({"source": "openai/gsm8k train", "count": len(demonstrations), "examples": [{"id": row["id"], "question": row["question"]} for row in demonstrations]}, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
     samples: list[dict[str, Any]] = []
     sample_path = run_dir / "samples.jsonl"
     with sample_path.open("w", encoding="utf-8") as output_file:
         for index, example in enumerate(examples):
-            prompt_ids = _prompt_ids(tokenizer, example, dataset_name)
+            prompt_ids = _prompt_ids(tokenizer, example, dataset_name, demonstrations)
             if drafter is not None:
                 drafter.reset_sample()
                 if index == 0 and evaluation["reuse_warmup_tables"] and table_digest(drafter.tables) != warm_summary["sha256"]:

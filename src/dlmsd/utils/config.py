@@ -20,6 +20,8 @@ def validate_config(config: dict[str, Any]) -> None:
     require(e["warmup_source"] in {"eval_prefix", "gsm8k_train"}, "eval.warmup_source", e["warmup_source"])
     require(isinstance(e["warmup_start"], int) and e["warmup_start"] >= 0, "eval.warmup_start", e["warmup_start"])
     require(isinstance(e["warmup"], int) and e["warmup"] >= 0, "eval.warmup", e["warmup"])
+    require(isinstance(e.get("fewshot", 0), int) and e.get("fewshot", 0) >= 0, "eval.fewshot", e.get("fewshot", 0))
+    require(isinstance(e.get("fewshot_start", 0), int) and e.get("fewshot_start", 0) >= 0, "eval.fewshot_start", e.get("fewshot_start", 0))
     for key in ("table_k", "marg_k"):
         require(isinstance(d.get(key), int) and d[key] > 0, f"drafter.{key}", d.get(key))
     require(d["depth1_source"] in {"inherit", "marg"}, "drafter.depth1_source", d["depth1_source"])

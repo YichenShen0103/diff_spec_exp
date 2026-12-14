@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from dlmsd.spec.tables import NeighborTables, PrevMarginals
+
+
+@dataclass
+class RankingChanges:
+    changed: int = 0
+    eligible: int = 0
 
 
 def candidates(
@@ -15,7 +22,7 @@ def candidates(
     tables: NeighborTables,
     prev: PrevMarginals,
     config: dict[str, Any],
-    *, depth: int | None = None,
+    *, depth: int | None = None, changes: RankingChanges | None = None,
 ) -> list[int]:
     if direction not in {-1, 1}:
         raise ValueError("direction must be +1 (right) or -1 (left)")
@@ -38,7 +45,12 @@ def candidates(
             scores = m
         else:
             scores = {t: float(config.get("w_marg", 0.6))*m.get(t, 0.0) + float(config.get("w_table", 0.4))*tab.get(t, 0.0) for t in set(m) | set(tab)}
-        return sorted(scores, key=lambda t: (-scores[t], t))
+        ordered = sorted(scores, key=lambda t: (-scores[t], t))
+        if changes is not None and depth is not None and depth >= 2 and m and tab:
+            marginal_first = min(m, key=lambda t: (-m[t], t))
+            changes.eligible += 1
+            changes.changed += int(ordered[0] != marginal_first)
+        return ordered
 
     scores: defaultdict[int, float] = defaultdict(float)
     if source in {"table", "mix"}:

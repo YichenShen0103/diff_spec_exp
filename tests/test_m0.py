@@ -6,7 +6,7 @@ import torch
 from dlmsd.decoding.vanilla import choose_commits
 from dlmsd.decoding.engine import generate
 from dlmsd.eval.code_exec import build_humaneval_program, extract_code
-from dlmsd.eval.datasets import make_user_message
+from dlmsd.eval.datasets import make_gsm8k_message, make_user_message
 from dlmsd.eval.gsm8k import extract_answer, is_correct
 from dlmsd.eval.metrics import summarize_samples
 from dlmsd.utils.config import _parse_override
@@ -26,6 +26,29 @@ class GSM8KScoringTests(unittest.TestCase):
 
 
 class HumanEvalPromptTests(unittest.TestCase):
+    def test_gsm8k_fewshot_prompt_contains_demonstration_answers(self):
+        prompt = make_gsm8k_message(
+            {"question": "Target?"},
+            [{"question": "Example?", "answer": r"Work. \\boxed{2}"}],
+        )
+        self.assertLess(prompt.index("Question: Example?"), prompt.index("Question: Target?"))
+        self.assertIn("Answer: Work.", prompt)
+        self.assertTrue(prompt.endswith("Answer:"))
+
+    def test_gsm8k_shots_skip_eval_and_warmup_ids_and_duplicate_text(self):
+        from unittest.mock import patch
+        from dlmsd.eval.datasets import load_gsm8k_demonstrations
+
+        questions = ["eval", "warm", "  warm  ", "a", " a ", "b", "c", "d", "e"]
+        train = [{"question": q, "answer": "solution"} for q in questions]
+        with patch("datasets.load_dataset", return_value=train) as loader:
+            shots = load_gsm8k_demonstrations(
+                5, 0, [{"id": "gsm8k-dev-0", "question": "eval alias"}],
+                [{"id": "gsm8k-train-1", "question": "warm"}],
+            )
+        loader.assert_called_once_with("openai/gsm8k", "main", split="train")
+        self.assertEqual([s["question"] for s in shots], list("abcde"))
+
     def test_extracts_first_python_block(self):
         self.assertEqual(extract_code("text\n```python\ndef f():\n    return 1\n```\n```py\nx=2\n```"), "def f():\n    return 1")
 

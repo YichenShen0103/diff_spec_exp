@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 
 from dlmsd.spec.accept import accept
+from dlmsd.spec.candidates import RankingChanges
 from dlmsd.spec.gaps import find_gaps
 from dlmsd.spec.tables import NeighborTables, PrevMarginals
 from dlmsd.spec.tree import DraftPlan, prepare_trees
@@ -24,15 +25,19 @@ class TreeDrafter:
         )
         self.prev = PrevMarginals()
         self.initial_tables = self.tables.clone()
+        self.ranking_changes = {}
 
     def reset_sample(self) -> None:
         self.prev.clear()
+        if self.config.get("mix_scoring") == "probability" and self.config.get("cand_source", "mix") == "mix":
+            self.ranking_changes = {direction: RankingChanges() for direction in (1, -1)}
         if self.config.get("reset_tables_per_sample", False):
             self.tables = self.initial_tables.clone()
 
     def prepare(self, state: Any) -> DraftPlan:
         gaps = find_gaps(state.x, state.bs, state.be, self.mask_id)
-        return prepare_trees(state.x, gaps, self.tables, self.prev, self.config)
+        return prepare_trees(state.x, gaps, self.tables, self.prev, self.config,
+                             ranking_changes=self.ranking_changes or None)
 
     def accept(
         self,

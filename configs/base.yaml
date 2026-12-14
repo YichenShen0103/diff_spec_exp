@@ -21,7 +21,7 @@ drafter:
   depth1_rule: tau_spec
   gap_policy: no_touch
   use_left_tree: true
-  max_extra_tokens: 96
+  max_extra_tokens: 32
   max_trees: 8
   table_k: 8
   marg_k: 8
@@ -31,11 +31,13 @@ drafter:
   reset_tables_per_sample: false
 eval:
   dataset: gsm8k
+  fewshot: 0
+  fewshot_start: 400
   split: test
   limit: null
   warmup: 10
   seed: 0
-  out_dir: outputs
+  out_dir: outputs_table_only
   tag: ""
 debug:
   check_invariants: false

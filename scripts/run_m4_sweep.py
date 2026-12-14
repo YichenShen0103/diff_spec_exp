@@ -10,12 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from dlmsd.eval.runner import _load_model, run_evaluation
 from dlmsd.utils.config import load_config
 
 
-OURS_TEMPLATES = ("chain4", "root6")
+OURS_TEMPLATES = ("mini3", "mini4", "fork4", "chain4", "fork5", "bonus5")
 SPEC_THRESHOLDS = (0.6, 0.7, 0.8)
 BASE_THRESHOLDS = (0.9,)
 CACHE_MODES = ("dual",)
@@ -62,8 +63,8 @@ def _sweep_configs(
                     f"drafter.tau_spec={threshold}",
                     f"decode.cache={cache}",
                 ]
-                config = load_config("configs/methods/ours.yaml", overrides, root)
-                configs.append((tag, "configs/methods/ours.yaml", config))
+                config = load_config("configs/methods/ours_mix_v2.yaml", overrides, root)
+                configs.append((tag, "configs/methods/ours_mix_v2.yaml", config))
 
     return configs
 
@@ -192,7 +193,8 @@ def main() -> None:
                 print(f"Loading model on {args.device}", flush=True)
                 bundle = _load_model(config)
             print(f"[{index}/{len(sweep)}] Running {tag}", flush=True)
-            run_dir = run_evaluation(config, root, method, bundle)
+            with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+                run_dir = run_evaluation(config, root, method, bundle)
         summary = _load_summary(run_dir)
         rows.append(
             {
@@ -244,10 +246,10 @@ def main() -> None:
         selected_config = next(
             config for tag, _, config in sweep if tag == selected["tag"]
         )
-        method = "configs/methods/ours.yaml"
+        method = "configs/methods/ours_mix_v2.yaml"
         for dataset, split, limit in (
             ("gsm8k", "test", None),
-            ("humaneval", "test", None),
+            # ("humaneval", "test", None),
         ):
             final_tag = f"{output_name}_selected_{dataset}"
             final_config = dict(selected_config)
@@ -266,7 +268,9 @@ def main() -> None:
             if bundle is None:
                 bundle = _load_model(final_config)
             print(f"Running selected configuration on {dataset}", flush=True)
-            run_evaluation(final_config, root, method, bundle)
+
+            with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+                run_evaluation(final_config, root, method, bundle)
 
 
 if __name__ == "__main__":
