@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import torch
 
 from dlmsd.adapter import KVCache
@@ -86,7 +87,9 @@ def _chain_extras(
     for node in nodes:
         node.d_slot = slot_offset + len(extras)
         d_slots.append(node.d_slot)
-        extras.append(ExtraToken("simsd_d", tree.tid, node.idx, node.pos, node.tok, node.depth))
+        extras.append(
+            ExtraToken("simsd_d", tree.tid, node.idx, node.pos, node.tok, node.depth)
+        )
         node.q_slot = slot_offset + len(extras)
         q_slots.append(node.q_slot)
         extras.append(
@@ -114,10 +117,61 @@ def build_layout(
     config: dict[str, Any],
     layout: str | None = None,
 ) -> Layout:
+    fast = (
+        config.get("perf", {}).get("fast_layout", False)
+        and _layout_kind(config, layout) == "ours"
+        and _cache_mode(config) == "dual"
+        and state.step_in_block > 0
+        and any(tree.nodes for tree in plan.trees)
+        and state.kv is not None
+        and len(state.kv) + state.be - state.bs == state.N
+        and state.kv.positions.tolist()
+        == (list(range(state.bs)) + list(range(state.be, state.N)))
+    )
+    if not fast:
+        return build_layout_reference(state, plan, config, layout)
+    return _build_layout(state, plan, config, layout, fast=True)
+
+
+def build_layout_reference(state, plan, config, layout=None):
+    return _build_layout(state, plan, config, layout, fast=False)
+
+
+def _dual_mask(plan, bs, block, cached, count):
+    offset = cached + block
+    mask = np.empty((block + count, offset + count), dtype=np.bool_)
+    mask[:, :offset] = True
+    mask[:, offset:] = False
+    for tree in plan.trees:
+        for node in tree.nodes:
+            row = block + node.d_slot
+            assert node.q_slot == node.d_slot + 1
+            # Use actual path columns, including for non-contiguous custom paths.
+            for index in node.path:
+                ancestor = tree.nodes[index]
+                mask[row : row + 2, cached + ancestor.pos - bs] = False
+                mask[row : row + 2, offset + ancestor.d_slot] = True
+            mask[row + 1, cached + node.target - bs] = False
+            mask[row + 1, offset + node.q_slot] = True
+    if not mask.any(axis=1).all():
+        raise AssertionError("Attention rows must not be all False")
+    return torch.from_numpy(mask)[None, None]
+
+
+def _build_layout(
+    state: DecodeState,
+    plan: DraftPlan,
+    config: dict[str, Any],
+    layout: str | None = None,
+    *,
+    fast: bool,
+) -> Layout:
     """Build base and draft rows while preserving the explicit cache column order."""
     cache_mode = _cache_mode(config)
     layout_kind = _layout_kind(config, layout)
-    mask_id = int(_section(config, "model").get("mask_id", config.get("mask_id", 126336)))
+    mask_id = int(
+        _section(config, "model").get("mask_id", config.get("mask_id", 126336))
+    )
     device = state.x_gpu.device
     first = cache_mode == "none" or state.step_in_block == 0
     if first:
@@ -130,9 +184,7 @@ def build_layout(
     if not first and past_kv is None:
         raise RuntimeError("Cache state is missing after the first block forward")
     past_positions = (
-        torch.empty(0, dtype=torch.long)
-        if past_kv is None
-        else past_kv.positions
+        torch.empty(0, dtype=torch.long) if past_kv is None else past_kv.positions
     )
     cache_length = int(past_positions.numel())
     if past_kv is not None and any(
@@ -151,10 +203,14 @@ def build_layout(
                 d = ExtraToken("d", tree.tid, node.idx, node.pos, node.tok, node.depth)
                 extras.append(d)
                 node.q_slot = len(extras)
-                q = ExtraToken("q", tree.tid, node.idx, node.target, mask_id, node.depth)
+                q = ExtraToken(
+                    "q", tree.tid, node.idx, node.target, mask_id, node.depth
+                )
                 extras.append(q)
         else:
-            current, d_slots, q_slots, chain_positions = _chain_extras(tree, len(extras))
+            current, d_slots, q_slots, chain_positions = _chain_extras(
+                tree, len(extras)
+            )
             extras.extend(current)
             simsd_slots[tree.tid] = (d_slots, q_slots, chain_positions)
 
@@ -195,7 +251,11 @@ def build_layout(
     logits_index = {row: index for index, row in enumerate(readout_rows)}
 
     attn_mask: torch.BoolTensor | None = None
-    if extras:
+    if fast:
+        attn_mask = _dual_mask(plan, state.bs, fed_count, cache_length, len(extras)).to(
+            device=device, non_blocking=True
+        )
+    elif extras:
         mask = torch.zeros((query_count, key_count), dtype=torch.bool)
         mask[:fed_count, : cache_length + fed_count] = True
         fed_columns = {position: cache_length + row for row, position in enumerate(fed)}
@@ -227,9 +287,13 @@ def build_layout(
                             mask[draft_row, fed_columns[node.target]] = False
                         for ancestor_idx in node.path:
                             ancestor = tree.nodes[ancestor_idx]
-                            mask[draft_row, cache_length + fed_count + ancestor.d_slot] = True
+                            mask[
+                                draft_row, cache_length + fed_count + ancestor.d_slot
+                            ] = True
                         if kind == "q":
-                            mask[draft_row, cache_length + fed_count + node.q_slot] = True
+                            mask[draft_row, cache_length + fed_count + node.q_slot] = (
+                                True
+                            )
             else:
                 # This is the specification-derived LLaDA chain adaptation,
                 # not a claim to reproduce the current upstream SimSD release.
@@ -271,8 +335,12 @@ def build_layout(
         cache_positions = [fed[row] for row in cache_rows]
 
     result = Layout(
-        input_ids=torch.as_tensor(input_values, dtype=torch.long, device=device).unsqueeze(0),
-        position_ids=torch.as_tensor(position_values, dtype=torch.long, device=device).unsqueeze(0),
+        input_ids=torch.as_tensor(
+            input_values, dtype=torch.long, device=device
+        ).unsqueeze(0),
+        position_ids=torch.as_tensor(
+            position_values, dtype=torch.long, device=device
+        ).unsqueeze(0),
         attn_mask=attn_mask,
         past_kv=past_kv,
         logits_rows=torch.as_tensor(readout_rows, dtype=torch.long, device=device),
@@ -302,7 +370,9 @@ def _visible_extra_slots(layout: Layout, row: int) -> list[int]:
     offset = len(layout.past_positions) + len(layout.fed_positions)
     return [
         column
-        for column in torch.nonzero(layout.attn_mask[0, 0, row, offset:]).flatten().tolist()
+        for column in torch.nonzero(layout.attn_mask[0, 0, row, offset:])
+        .flatten()
+        .tolist()
     ]
 
 
@@ -355,8 +425,7 @@ def check_invariants(layout: Layout) -> None:
             if bool(mask[row, column])
         ]
         visible_positions.extend(
-            layout.extras[key].position
-            for key in _visible_extra_slots(layout, row)
+            layout.extras[key].position for key in _visible_extra_slots(layout, row)
         )
         if Counter(visible_positions) != Counter(base_positions):
             raise AssertionError(
@@ -372,7 +441,9 @@ def check_invariants(layout: Layout) -> None:
                     next(
                         slot
                         for slot, extra in enumerate(layout.extras)
-                        if extra.tid == tree_id and extra.kind == "d" and extra.node_idx == ancestor
+                        if extra.tid == tree_id
+                        and extra.kind == "d"
+                        and extra.node_idx == ancestor
                     )
                     for ancestor in node.path
                 }
@@ -407,7 +478,9 @@ def check_invariants(layout: Layout) -> None:
                 if layout.extras[slot].kind == "d"
             }
             if actual != expected:
-                raise AssertionError(f"I4: row {row} directly sees non-path draft tokens")
+                raise AssertionError(
+                    f"I4: row {row} directly sees non-path draft tokens"
+                )
 
     for row, expected_drafts, readout_position, label in expected_readouts:
         actual_drafts = _draft_closure(layout, row)
@@ -416,17 +489,16 @@ def check_invariants(layout: Layout) -> None:
                 f"{label}: transitive draft visibility {sorted(actual_drafts)} "
                 f"does not equal expected path {sorted(expected_drafts)}"
             )
-        if any(layout.extras[slot].position == readout_position for slot in actual_drafts):
-            raise AssertionError(f"{label}: draft token at the readout position is visible")
+        if any(
+            layout.extras[slot].position == readout_position for slot in actual_drafts
+        ):
+            raise AssertionError(
+                f"{label}: draft token at the readout position is visible"
+            )
 
     expected_positions = [
-        position
-        for position in layout.fed_positions
-        if position in layout.base_rows
-    ] + [
-        extra.position
-        for extra in layout.extras
-    ]
+        position for position in layout.fed_positions if position in layout.base_rows
+    ] + [extra.position for extra in layout.extras]
     actual_positions = layout.position_ids[0].detach().cpu().tolist()
     if actual_positions != expected_positions:
         raise AssertionError("position_ids do not match the layout token positions")

@@ -18,7 +18,7 @@ from typing import (
     Tuple,
     cast,
 )
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from typing import List, Optional, Tuple, Union
 
 import torch
@@ -360,6 +360,22 @@ class GemmaRMSLayerNorm(LayerNormBase):
             return x
 
 
+@dataclass
+class _ForwardReuse:
+    reuse_mask_bias: bool
+    reuse_rope: bool
+    bias: Optional[torch.Tensor] = None
+    sin: Optional[torch.Tensor] = None
+    cos: Optional[torch.Tensor] = None
+
+
+def _prepare_bias(mask, q):
+    batch, _, rows, cols = mask.shape
+    storage = q.new_zeros((batch, 1, rows, (cols + 7) // 8 * 8))
+    bias = storage[..., :cols]
+    return bias.masked_fill_(~mask, float("-inf"))
+
+
 class RotaryEmbedding(nn.Module):
     """
     [Rotary positional embeddings (RoPE)](https://arxiv.org/abs/2104.09864).
@@ -414,6 +430,7 @@ class RotaryEmbedding(nn.Module):
         k: torch.Tensor,
         q_pos: torch.LongTensor,
         k_pos: torch.LongTensor,
+        *, shared: Optional[_ForwardReuse] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         if self.config.rope_full_precision:
             q_, k_ = q.float(), k.float()
@@ -421,13 +438,25 @@ class RotaryEmbedding(nn.Module):
             q_, k_ = q, k
 
         with torch.autocast(q.device.type, enabled=False):
-            pos_sin, pos_cos = self.get_rotary_embedding(self.config.max_sequence_length, q_.device)
-            q_index = q_pos.reshape(-1)
-            k_index = k_pos.reshape(-1)
-            q_sin = pos_sin[0, 0].index_select(0, q_index).view(*q_pos.shape, -1).unsqueeze(1).type_as(q_)
-            q_cos = pos_cos[0, 0].index_select(0, q_index).view(*q_pos.shape, -1).unsqueeze(1).type_as(q_)
-            k_sin = pos_sin[0, 0].index_select(0, k_index).view(*k_pos.shape, -1).unsqueeze(1).type_as(k_)
-            k_cos = pos_cos[0, 0].index_select(0, k_index).view(*k_pos.shape, -1).unsqueeze(1).type_as(k_)
+            reuse = (shared is not None and shared.reuse_rope and q_pos is k_pos
+                     and q_.device == k_.device == q_pos.device and q_.dtype == k_.dtype
+                     and (shared.sin is None or (shared.sin.device == q_.device
+                                                 and shared.sin.dtype == q_.dtype)))
+            if reuse and shared.sin is not None:
+                q_sin = k_sin = shared.sin
+                q_cos = k_cos = shared.cos
+            else:
+                pos_sin, pos_cos = self.get_rotary_embedding(self.config.max_sequence_length, q_.device)
+                q_index = q_pos.reshape(-1)
+                q_sin = pos_sin[0, 0].index_select(0, q_index).view(*q_pos.shape, -1).unsqueeze(1).type_as(q_)
+                q_cos = pos_cos[0, 0].index_select(0, q_index).view(*q_pos.shape, -1).unsqueeze(1).type_as(q_)
+                if reuse:
+                    shared.sin = k_sin = q_sin
+                    shared.cos = k_cos = q_cos
+                else:
+                    k_index = k_pos.reshape(-1)
+                    k_sin = pos_sin[0, 0].index_select(0, k_index).view(*k_pos.shape, -1).unsqueeze(1).type_as(k_)
+                    k_cos = pos_cos[0, 0].index_select(0, k_index).view(*k_pos.shape, -1).unsqueeze(1).type_as(k_)
             q_ = self.apply_rotary_pos_emb(q_sin, q_cos, q_)
             k_ = self.apply_rotary_pos_emb(k_sin, k_cos, k_)
         return q_.type_as(q), k_.type_as(k)
@@ -625,6 +654,7 @@ class LLaDABlock(nn.Module):
         attn_mask: Optional[torch.BoolTensor] = None,
         dropout_p: float = 0.0,
         is_causal: bool = False,
+        *, prepared_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """
         Computes scaled dot product attention on query, key and value tensors, using an optional
@@ -638,14 +668,17 @@ class LLaDABlock(nn.Module):
             k = k.repeat_interleave(num_q_heads // num_kv_heads, dim=1, output_size=num_q_heads)
             v = v.repeat_interleave(num_q_heads // num_kv_heads, dim=1, output_size=num_q_heads)
 
-        if attn_mask is not None:
+        if prepared_bias is not None:
+            if prepared_bias.dtype != q.dtype or prepared_bias.device != q.device:
+                raise TypeError("prepared attention bias must be floating point")
+        elif attn_mask is not None:
             if attn_mask.dtype != torch.bool:
                 raise TypeError("attn_mask must be boolean with True meaning visible")
         return F.scaled_dot_product_attention(
             q,
             k,
             v,
-            attn_mask=attn_mask,
+            attn_mask=prepared_bias if prepared_bias is not None else attn_mask,
             dropout_p=dropout_p,
             is_causal=False,
         )
@@ -659,6 +692,7 @@ class LLaDABlock(nn.Module):
         layer_past: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         use_cache: bool = False,
         position_ids: Optional[torch.LongTensor] = None,
+        shared: Optional[_ForwardReuse] = None,
     ) -> Tuple[torch.Tensor, Optional[Tuple[torch.Tensor, torch.Tensor]]]:
         B, T, C = q.size()  # batch size, sequence length, d_model
         dtype = k.dtype
@@ -679,7 +713,7 @@ class LLaDABlock(nn.Module):
         if position_ids is None:
             raise ValueError("position_ids are required by the patched LLaDA attention")
         if self.config.rope:
-            q, k = self.rotary_emb(q, k, position_ids, position_ids)
+            q, k = self.rotary_emb(q, k, position_ids, position_ids, shared=shared)
 
         present = (k, v) if use_cache else None
         if layer_past is not None:
@@ -689,6 +723,13 @@ class LLaDABlock(nn.Module):
 
         # Get the attention scores.
         # shape: (B, nh, T, hs)
+        bias = None
+        if (shared is not None and shared.reuse_mask_bias and attn_mask is not None
+                and attn_mask.device == q.device and q.dtype == k.dtype == v.dtype):
+            if shared.bias is None:
+                shared.bias = _prepare_bias(attn_mask, q)
+            if shared.bias.device == q.device and shared.bias.dtype == q.dtype:
+                bias = shared.bias
         att = self._scaled_dot_product_attention(
             q,
             k,
@@ -696,6 +737,7 @@ class LLaDABlock(nn.Module):
             attn_mask=attn_mask,
             dropout_p=0.0 if not self.training else self.config.attention_dropout,
             is_causal=False,
+            prepared_bias=bias,
         )
 
         # Re-assemble all head outputs side-by-side.
@@ -712,6 +754,7 @@ class LLaDABlock(nn.Module):
         layer_past: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         use_cache: bool = False,
         position_ids: Optional[torch.LongTensor] = None,
+        shared: Optional[_ForwardReuse] = None,
     ) -> Tuple[torch.Tensor, Optional[Tuple[torch.Tensor, torch.Tensor]]]:
         raise NotImplementedError
 
@@ -770,6 +813,7 @@ class LLaDASequentialBlock(LLaDABlock):
         layer_past: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         use_cache: bool = False,
         position_ids: Optional[torch.LongTensor] = None,
+        shared: Optional[_ForwardReuse] = None,
     ) -> Tuple[torch.Tensor, Optional[Tuple[torch.Tensor, torch.Tensor]]]:
         # Get query, key, value projections.
         # shape:
@@ -799,7 +843,7 @@ class LLaDASequentialBlock(LLaDABlock):
             )
         else:
             att, cache = self.attention(
-                q, k, v, attn_mask, layer_past=layer_past, use_cache=use_cache, position_ids=position_ids
+                q, k, v, attn_mask, layer_past=layer_past, use_cache=use_cache, position_ids=position_ids, shared=shared
             )
 
         # Add attention scores.
@@ -882,6 +926,7 @@ class LLaDALlamaBlock(LLaDABlock):
         layer_past: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         use_cache: bool = False,
         position_ids: Optional[torch.LongTensor] = None,
+        shared: Optional[_ForwardReuse] = None,
     ) -> Tuple[torch.Tensor, Optional[Tuple[torch.Tensor, torch.Tensor]]]:
         # Get query, key, value projections.
         # shape:
@@ -909,7 +954,7 @@ class LLaDALlamaBlock(LLaDABlock):
             )
         else:
             att, cache = self.attention(
-                q, k, v, attn_mask, layer_past=layer_past, use_cache=use_cache, position_ids=position_ids
+                q, k, v, attn_mask, layer_past=layer_past, use_cache=use_cache, position_ids=position_ids, shared=shared
             )
 
         # Add attention scores.
@@ -982,6 +1027,7 @@ class LLaDABlockGroup(nn.ModuleList):
         layers_past: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = None,
         use_cache: bool = False,
         position_ids: Optional[torch.LongTensor] = None,
+        shared: Optional[_ForwardReuse] = None,
     ) -> Tuple[torch.Tensor, Optional[List[Tuple[torch.Tensor, torch.Tensor]]]]:
         attn_key_values: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = [] if use_cache else None
         for block_idx, block in enumerate(self):
@@ -1009,7 +1055,7 @@ class LLaDABlockGroup(nn.ModuleList):
                     attn_mask=attn_mask,
                     layer_past=layer_past,
                     use_cache=use_cache,
-                    position_ids=position_ids,
+                    position_ids=position_ids, shared=shared,
                 )
             else:
                 # shape: (batch_size, seq_len, d_model)
@@ -1018,7 +1064,7 @@ class LLaDABlockGroup(nn.ModuleList):
                     attn_mask=attn_mask,
                     layer_past=layer_past,
                     use_cache=use_cache,
-                    position_ids=position_ids,
+                    position_ids=position_ids, shared=shared,
                 )
             if attn_key_values is not None:
                 assert cache is not None
@@ -1036,6 +1082,8 @@ class LLaDABlockGroup(nn.ModuleList):
 
 
 class LLaDAModel(nn.Module):
+    supports_forward_reuse = True
+
     def __init__(self, config: ModelConfig, init_params: bool = True):
         super().__init__()
         self.config = config
@@ -1198,6 +1246,7 @@ class LLaDAModel(nn.Module):
         last_logits_only: bool = False,
         logits_rows: Optional[torch.LongTensor] = None,
         output_hidden_states: Optional[bool] = None,
+        *, reuse_mask_bias: bool = False, reuse_rope: bool = False,
     ) -> LLaDAOutput:
         """Run bidirectional attention with explicit positions, visibility, and cache rows."""
         assert not self.config.alibi, "Alibi length extrapolation is not supported for MDM."
@@ -1230,6 +1279,10 @@ class LLaDAModel(nn.Module):
                 raise ValueError(
                     f"attn_mask must be boolean with shape {(batch_size, 1, seq_len, key_length)}"
                 )
+
+        shared = None
+        if (reuse_mask_bias or reuse_rope) and not self.training and self.activation_checkpointing_strategy is None:
+            shared = _ForwardReuse(reuse_mask_bias, reuse_rope)
 
         # Get embeddings of input.
         # shape: (batch_size, seq_len, d_model)
@@ -1277,7 +1330,7 @@ class LLaDAModel(nn.Module):
                         attn_mask=attn_mask,
                         layer_past=layer_past,
                         use_cache=use_cache,
-                        position_ids=position_ids,
+                        position_ids=position_ids, shared=shared,
                     )
                 else:
                     # shape: (batch_size, seq_len, d_model)
@@ -1286,7 +1339,7 @@ class LLaDAModel(nn.Module):
                         attn_mask=attn_mask,
                         layer_past=layer_past,
                         use_cache=use_cache,
-                        position_ids=position_ids,
+                        position_ids=position_ids, shared=shared,
                     )
                 if attn_key_values is not None:
                     assert cache is not None
@@ -1309,7 +1362,7 @@ class LLaDAModel(nn.Module):
                     attn_mask=attn_mask,
                     layers_past=layers_past,
                     use_cache=use_cache,
-                    position_ids=position_ids,
+                    position_ids=position_ids, shared=shared,
                 )
                 if attn_key_values is not None:
                     assert cache is not None

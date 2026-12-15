@@ -37,7 +37,7 @@ eval:
   limit: null
   warmup: 10
   seed: 0
-  out_dir: outputs_table_only
+  out_dir: outputs_46
   tag: ""
 debug:
   check_invariants: false

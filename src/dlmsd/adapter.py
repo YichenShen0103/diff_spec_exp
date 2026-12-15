@@ -56,6 +56,7 @@ def model_forward(
     past_kv: Optional[KVCache],
     use_cache: bool,
     logits_rows: torch.LongTensor,
+    *, reuse_mask_bias: bool = False, reuse_rope: bool = False,
 ) -> ModelForwardOutput:
     """Run the patched LLaDA model using the decoding engine's stable forward contract."""
     if input_ids.ndim != 2 or position_ids.shape != input_ids.shape:
@@ -69,7 +70,11 @@ def model_forward(
             raise ValueError(f"attn_mask must be boolean with shape {expected}")
 
     backbone = getattr(model, "model", model)
+    options = {}
+    if (reuse_mask_bias or reuse_rope) and getattr(backbone, "supports_forward_reuse", False):
+        options.update(reuse_mask_bias=reuse_mask_bias, reuse_rope=reuse_rope)
     output = backbone(
+        **options,
         input_ids=input_ids,
         position_ids=position_ids,
         attn_mask=attn_mask,

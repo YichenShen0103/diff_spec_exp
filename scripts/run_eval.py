@@ -18,11 +18,7 @@ def main() -> None:
         overrides.append("debug.profile=true")
     config = load_config(args.method, overrides, root)
     validate_config(config)
-    from torch.nn.attention import SDPBackend, sdpa_kernel
-
-    with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
-        run_dir = run_evaluation(config, root, args.method)
-    # run_dir = run_evaluation(config, root, args.method)
+    run_dir = run_evaluation(config, root, args.method)
     print(run_dir)
 
 

@@ -1,0 +1,43 @@
+decode:
+  gen_length: 512
+  block_length: 32
+  base_rule: threshold
+  tau_base: 0.9
+  cache: dual
+drafter:
+  enabled: true
+  layout: ours
+  template: fork5
+  tau_spec: 0.8
+  depth1_rule: tau_spec
+  gap_policy: no_touch
+  use_left_tree: true
+  max_extra_tokens: 32
+  max_trees: 8
+  cand_source: mix
+  table_k: 8
+  marg_k: 8
+  depth1_source: marg
+  table_update: ema
+  ema_new_weight: 0.2
+  mix_scoring: probability
+  w_marg: 0.6
+  w_table: 0.4
+  reset_tables_per_sample: false
+eval:
+  dataset: gsm8k
+  split: dev
+  limit: 200
+  warmup: 3
+  warmup_source: gsm8k_train
+  warmup_start: 200
+  reuse_warmup_tables: true
+  tag: v3_sys
+  out_dir: outputs
+perf:
+  fast_layout: true
+  fast_ema: true
+  skip_commit_upload: true
+  reuse_mask_bias: true
+  reuse_rope: true
+  efficient_sdp: true

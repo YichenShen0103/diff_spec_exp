@@ -9,7 +9,24 @@ from typing import Any
 import yaml
 
 
+PERF_FLAGS = ("fast_layout", "fast_ema", "skip_commit_upload", "reuse_mask_bias", "reuse_rope")
+
+
+def perf_options(config):
+    options = config.get("perf", {})
+    if not isinstance(options, dict):
+        raise ValueError("perf must be a mapping")
+    result = dict.fromkeys(PERF_FLAGS, False)
+    result["efficient_sdp"] = None
+    for key, value in options.items():
+        if key not in result or not (type(value) is bool or (key == "efficient_sdp" and value is None)):
+            raise ValueError(f"Invalid perf.{key}={value!r}")
+        result[key] = value
+    return result
+
+
 def validate_config(config: dict[str, Any]) -> None:
+    config["perf"] = perf_options(config)
     d, e = config.get("drafter", {}), config.get("eval", {})
     defaults = {"warmup_source": "eval_prefix", "warmup_start": 200, "reuse_warmup_tables": False}
     for key, value in defaults.items(): e.setdefault(key, value)

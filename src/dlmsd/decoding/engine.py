@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from dlmsd.adapter import KVCache, model_forward
+from dlmsd.utils.config import perf_options
 from dlmsd.spec.drafter import TreeDrafter
 from dlmsd.spec.tables import TopK
 from dlmsd.spec.tree import DraftPlan
@@ -64,6 +65,12 @@ def generate(
     if decode["cache"] not in {"none", "prefix", "dual"}:
         raise ValueError(f"Unknown cache mode: {decode['cache']}")
     device = torch.device(model_config["device"])
+    trace = config.get("debug", {}).get("trace")
+    perf = perf_options(config)
+    skip_upload = (perf["skip_commit_upload"]
+                   and device.type == "cuda" and step_hook is None
+                   and not config.get("debug", {}).get("check_invariants", False)
+                   and decode["cache"] == "dual")
     profile = config.get("debug", {}).get("profile", False)
     profile_times = dict.fromkeys(("prepare", "layout", "forward", "readout", "accept", "update"), 0.0)
     trees_per_step: list[int] = []
@@ -91,6 +98,7 @@ def generate(
             int(getattr(model.config, "vocab_size")),
             config["drafter"],
             mask_id,
+            fast_ema=perf["fast_ema"],
         )
     state.stats.update(
         {
@@ -132,6 +140,8 @@ def generate(
                 past_kv=layout.past_kv,
                 use_cache=use_cache,
                 logits_rows=layout.logits_rows,
+                reuse_mask_bias=perf["reuse_mask_bias"],
+                reuse_rope=perf["reuse_rope"],
             )
             state.nfe += 1
             if use_cache:
@@ -230,6 +240,10 @@ def generate(
                 state.stats["tree_nodes"] += node_count
                 state.stats["extras"] += len(layout.extras)
                 state.stats["tree_commits"] += len(added)
+            if trace is not None:
+                trace.append(dict(block=state.bs, step=state.step_in_block, commits=commits,
+                                  base={p:(int(v.tok[0]), float(v.p[0])) for p,v in predictions.base.items()},
+                                  q={str(p):(int(v.tok[0]), float(v.p[0])) for p,v in predictions.q.items()}))
             if step_hook is not None:
                 step_hook(state, predictions, commits)
             committed_positions = np.asarray(sorted(commits), dtype=np.int64)
@@ -238,15 +252,10 @@ def generate(
                 dtype=np.int64,
             )
             state.x[committed_positions] = committed_tokens
-            committed_positions_gpu = torch.as_tensor(
-                committed_positions, device=device, dtype=torch.long
-            )
-            committed_tokens_gpu = torch.as_tensor(
-                committed_tokens, device=device, dtype=torch.long
-            )
-            state.x_gpu[0].index_copy_(
-                0, committed_positions_gpu, committed_tokens_gpu
-            )
+            if not skip_upload:
+                committed_positions_gpu = torch.as_tensor(committed_positions, device=device, dtype=torch.long)
+                committed_tokens_gpu = torch.as_tensor(committed_tokens, device=device, dtype=torch.long)
+                state.x_gpu[0].index_copy_(0, committed_positions_gpu, committed_tokens_gpu)
             state.n_committed += len(committed_positions)
             state.step_in_block += 1
 

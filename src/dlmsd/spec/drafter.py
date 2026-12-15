@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 
 from dlmsd.spec.accept import accept
 from dlmsd.spec.candidates import RankingChanges
@@ -14,7 +13,7 @@ from dlmsd.spec.tree import DraftPlan, prepare_trees
 class TreeDrafter:
     """Maintain retrieval tables and draft/accept trees for one evaluation run."""
 
-    def __init__(self, vocab_size: int, config: dict[str, Any], mask_id: int) -> None:
+    def __init__(self, vocab_size: int, config: dict[str, Any], mask_id: int, *, fast_ema: bool = False) -> None:
         self.config = dict(config)
         self.mask_id = int(mask_id)
         self.config["mask_id"] = self.mask_id
@@ -22,8 +21,9 @@ class TreeDrafter:
             vocab_size, int(self.config.get("table_k", 8)), self.mask_id,
             table_update=self.config.get("table_update", "replace"),
             ema_new_weight=self.config.get("ema_new_weight", 0.2),
+            fast_ema=fast_ema,
         )
-        self.prev = PrevMarginals()
+        self.prev = PrevMarginals(fast_ema=fast_ema)
         self.initial_tables = self.tables.clone()
         self.ranking_changes = {}
 
